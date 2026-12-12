@@ -343,6 +343,13 @@ void cHydrosphereModel::RunTimeSlice(int Ma){
     // thermohaline circulation should develop on its own. Dropped entirely; the
     // salinity is initSalinity's (NASA SSS / paleo + Gill interior).
 
+    // HYD_THC_IC (2026-12-12, default 0 = off): the user's conveyor-belt currents, restored from
+    // 06e80fb^ with v/w only and depth-based levels; see applyThermohalineIC (InitValues_Hyd.cpp).
+    if(const int thc = knob::integer(knob::HYD_THC_IC); thc != 0){
+        if(ocean_depth_mode == "deep") applyThermohalineIC(thc);
+        else cout << "      OGCM: HYD_THC_IC=" << thc << " ignored: ocean_depth_mode is not \"deep\"" << endl;
+    }
+
     // Vertical (radial) velocity is DIAGNOSTIC, not prescribed: SverdrupGyre sets
     // only the horizontal wind-driven currents, so zero any u here; the
     // divergence-free projection (project_initial_velocity) then derives u from
@@ -959,7 +966,35 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         // step is curvature-selective: it damps the 2Δ mode strongly while leaving
         // the smooth thermocline essentially unchanged. Applied every iter, all
         // axes (the deep mode is not purely vertical), like the p_dyn treatment.
-        AtomUtils::damp_wiggles(t, &i_bathymetry, true, true, true);
+        // HYD_DAMP_T_VERT (2026-12-12, default 1 = shipped): the radial pass of this filter is a 1-2-1 in
+        // INDEX space; on the sinh-stretched grid that conserves the level sum, not the heat content, and
+        // HYD_T_ATTRIB charges it with 96 % of the deep-mode warming. 0 skips the radial pass only.
+        static const bool damp_t_vert = knob::on(knob::HYD_DAMP_T_VERT);
+        // HYD_DAMP_T_MASS (2026-12-12, default 0 = shipped): the same filter in flux form with each
+        // neighbour exchange weighted by cell VOLUME, m = cos(lat) * dz(i) on water cells
+        // i_bathymetry <= i <= im-2 (the same weights as ocean_mean_T), so SUM(m*t) -- the heat content
+        // -- is conserved to round-off on the stretched grid and on the sphere. The skin level im-1
+        // (re-pinned every iteration, dz = 0 in the mean) and land carry m = 0 and are excluded. Reduces
+        // exactly to the 1-2-1 step where neighbours have equal volume. HYD_DAMP_T_VERT still selects
+        // whether the radial pass runs.
+        static const bool damp_t_mass = knob::on(knob::HYD_DAMP_T_MASS);
+        static std::vector<double> t_mass;
+        if(damp_t_mass && t_mass.empty()){
+            t_mass.assign(static_cast<std::size_t>(im) * jm * km, 0.0);
+            for(int i = 0; i < im-1; i++){
+                const double dz = (rad.z[i+1] - rad.z[i]) * L_hyd;
+                for(int j = 0; j < jm; j++){
+                    const double coslat = sin(the.z[j]);
+                    for(int k = 0; k < km; k++)
+                        if(is_water(h, i, j, k) && i >= std::max(i_bathymetry[j][k], 0))
+                            t_mass[(static_cast<std::size_t>(i) * jm + j) * km + k] = coslat * dz;
+                }
+            }
+        }
+        if(damp_t_mass)
+            AtomUtils::damp_wiggles_mass(t, t_mass, damp_t_vert, true, true);
+        else
+            AtomUtils::damp_wiggles(t, &i_bathymetry, damp_t_vert, true, true);
         ta_mark(5);
 
         // Sustained surface heat-flux forcing: relax the ocean surface temperature

@@ -1,5 +1,6 @@
 #include "Knobs.h"
 #include "cHydrosphereModel.h"
+#include "ThermoHalineConveyorBelt.h"
 #include "Utils.h"
 #include "cAtmosphereModel.h"
 
@@ -1208,4 +1209,84 @@ void cHydrosphereModel::LandOceanFraction() {
     printf(" Time measured: %.3f seconds for LandOceanFraction\n", elapsed.count() * 1e-9);
 
     std::cout << "      OGCM: LandOceanFraction ended" << std::endl;
+}
+/*
+*
+*/
+// HYD_THC_IC (2026-12-12, user: "restore it with v/w only and depth-based levels").
+// ThermoHalineConveyorBelt places every current by LEVEL INDEX on the grid it was written for: a
+// uniform column with L_hyd/(im-1) = 150 m per level in deep mode ("i=1 compares to a depth of 150 m",
+// EUC at i = im-2..im-1 = 0..150 m, ACC "-5000 m deep"). The model grid is sinh-stretched (top layer
+// ~83 m, ~1600 m at im/2), so the same indices would put every current at the wrong depth. Instead:
+//   1. build a scratch DESIGN grid: same (im, jm, km), level i at depth (im-1-i)*L_hyd/(im-1);
+//      land where that depth lies below the seafloor (Bathymetry) or the surface cell is land;
+//   2. seed its v/w from the model's current v/w (the wind-driven gyres) interpolated by depth,
+//      because IC_v_w_WestEastCoast READS the existing surface currents (sign flips, smoothing);
+//   3. run the routines unchanged on the design arrays; u and c are scratch and discarded;
+//   4. add the CHANGE (design after - design before), interpolated linearly in depth, to the model's
+//      v/w. Where the routines wrote nothing the gyres are untouched; where they assigned a value the
+//      result is that value to within the interpolation error of the gyre seed.
+// mode 1: all depths. mode 2: only below 200 m (the Ekman layer keeps the wind-driven gyres).
+// The radial u is NOT taken: the July runaway came from its O(1 m/s) strips; the initial projection
+// derives u from div(v, w).
+void cHydrosphereModel::applyThermohalineIC(int mode){
+    const double dz_d = L_hyd / static_cast<double>(im - 1);           // design level spacing [m]
+    auto z_act = [&](int i){ return (rad.z[im-1] - rad.z[i]) * L_hyd; };  // model level depth [m]
+    auto z_des = [&](int i){ return (im - 1 - i) * dz_d; };             // design level depth [m]
+
+    Array hD(im, jm, km, 0.0), uD(im, jm, km, 0.0), vD(im, jm, km, 0.0), wD(im, jm, km, 0.0);
+    Array cD(c);                                                         // scratch, discarded
+
+    // 1 + 2: design mask and gyre seed
+    #pragma omp parallel for collapse(2) schedule(static)
+    for(int j = 0; j < jm; j++)
+        for(int k = 0; k < km; k++){
+            const bool land_col = is_land(h, im-1, j, k);
+            const double floor_m = Bathymetry.y[j][k];                   // positive depth of the seafloor [m]
+            for(int i = 0; i < im; i++){
+                const double z = z_des(i);
+                hD.x[i][j][k] = (land_col || z > floor_m) ? 1.0 : 0.0;
+                // model levels bracketing depth z (z_act decreases with i)
+                int a = im - 1;
+                while(a > 0 && z_act(a) < z) a--;                        // z_act(a) >= z, z_act(a+1) < z
+                if(a == im - 1){ vD.x[i][j][k] = v.x[im-1][j][k]; wD.x[i][j][k] = w.x[im-1][j][k]; continue; }
+                const double za = z_act(a), zb = z_act(a+1);
+                const double f = (za > zb) ? (za - z) / (za - zb) : 0.0;  // 0 at level a, 1 at a+1
+                vD.x[i][j][k] = (1.0 - f) * v.x[a][j][k] + f * v.x[a+1][j][k];
+                wD.x[i][j][k] = (1.0 - f) * w.x[a][j][k] + f * w.x[a+1][j][k];
+            }
+        }
+    Array vB(vD), wB(wD);
+
+    // 3: the user's routines, unchanged
+    ThermoHalineConveyorBelt(*this).run(hD, uD, vD, wD, cD);
+
+    // 4: add the change, interpolated by depth, to water cells of the model grid
+    const double z_ekman = (mode == 2) ? 200.0 : -1.0;
+    double sq_up = 0, sq_lo = 0, mx = 0; long n_up = 0, n_lo = 0, n_set = 0;
+    #pragma omp parallel for collapse(2) schedule(static) reduction(+:sq_up,sq_lo,n_up,n_lo,n_set) reduction(max:mx)
+    for(int j = 0; j < jm; j++)
+        for(int k = 0; k < km; k++)
+            for(int i = 0; i < im; i++){
+                if(is_land(h, i, j, k)) continue;
+                const double z = z_act(i);
+                if(z <= z_ekman) continue;
+                const double s  = z / dz_d;                              // depth in design levels
+                const int    d0 = std::min(im - 1, static_cast<int>(std::floor(s)));
+                const int    d1 = std::min(im - 1, d0 + 1);
+                const double f  = s - d0;
+                const int    i0 = im - 1 - d0, i1 = im - 1 - d1;         // design indices
+                const double dv = (1.0 - f) * (vD.x[i0][j][k] - vB.x[i0][j][k]) + f * (vD.x[i1][j][k] - vB.x[i1][j][k]);
+                const double dw = (1.0 - f) * (wD.x[i0][j][k] - wB.x[i0][j][k]) + f * (wD.x[i1][j][k] - wB.x[i1][j][k]);
+                if(dv == 0.0 && dw == 0.0) continue;
+                v.x[i][j][k] += dv;  w.x[i][j][k] += dw;
+                const double a2 = dv*dv + dw*dw;
+                if(z <= 200.0){ sq_up += a2; n_up++; } else { sq_lo += a2; n_lo++; }
+                n_set++; mx = std::max(mx, std::sqrt(a2));
+            }
+    cout << "      OGCM: HYD_THC_IC=" << mode << "  ThermoHalineConveyorBelt v/w added on depth-mapped levels"
+         << " (design grid " << dz_d << " m/level): " << n_set << " cells changed"
+         << ";  rms |dV| upper 200 m " << (n_up ? std::sqrt(sq_up/n_up) * u_0 : 0.0) << " m/s (" << n_up << " cells)"
+         << ", below " << (n_lo ? std::sqrt(sq_lo/n_lo) * u_0 : 0.0) << " m/s (" << n_lo << " cells)"
+         << ";  max |dV| " << mx * u_0 << " m/s" << endl;
 }

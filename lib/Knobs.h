@@ -196,7 +196,10 @@ enum Kind { Result, Diag };   // Diag = print, dump or output cadence only; cann
     X(HYD_BAROCLINIC_PGF, "0.0", Result, 'R', "pair with PHYDRO_SALT; HYDRO_SPLIT may supersede") \
     X(HYD_BC_DRAG, "0.0", Result, 'R', "numerical, not physical") \
     X(HYD_BUOY_CONSISTENT, "0.0", Result, 'R', "radial runaway; HYDRO_SPLIT") \
+    X(HYD_DAMP_T_MASS, "0", Result, 'R', "in-loop Shapiro filter on t in flux form weighted by cell volume (AtomUtils::damp_wiggles_mass): heat-conserving on the stretched grid and the sphere; skin level and land excluded") \
+    X(HYD_DAMP_T_VERT, "1", Result, 'R', "vertical (radial) pass of the in-loop Shapiro filter on t; index-space on the stretched grid, not heat-conserving (HYD_T_ATTRIB, deep mode +0.32 K / 50 iter); 0 = off") \
     X(HYD_KE_SPLIT, "0", Diag, 'D', "print/dump only") \
+    X(HYD_THC_IC, "0", Result, 'R', "deep mode only: add the restored ThermoHalineConveyorBelt v/w (u, c discarded), run on its 150 m uniform design grid and mapped by depth; 1 = all depths, 2 = below 200 m only (wind-driven gyres kept above)") \
     X(HYD_T_ATTRIB, "0", Diag, 'D', "print-only: cumulative volume-mean ocean T change charged to each loop stage (2026-12-12, deep-mode warming)") \
     X(HYD_METRIC_RADIUS, "6370.0", Result, 'F', "default 6370 km since 09-30 (user); profile stays bottom-intensified (structural, OCN-PROF)") \
     X(HYD_METRIC_SIN_FLOOR, "0.26", Result, 'P', "0.26 since 09-28, was 0.4 (ro_osf26/40: 75-90 KE -7.5 %, equatorward null; matches the atmosphere)") \
