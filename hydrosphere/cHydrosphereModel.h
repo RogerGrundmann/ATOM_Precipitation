@@ -247,7 +247,8 @@ private:
        (const string &Name_SurfaceTemperature_File);
     void EkmanSpiral();
     void SverdrupGyre();
-    void applyThermohalineIC(int mode);   // HYD_THC_IC: ThermoHalineConveyorBelt v/w, depth-mapped (deep mode)
+    void applyThermohalineIC(int mode);
+    void applyThermalWindIC();            // HYD_THC_TW: temperature anomaly in thermal-wind balance with the currents   // HYD_THC_IC: ThermoHalineConveyorBelt v/w, depth-mapped (deep mode)
     void initTemperature(int Ma);
     void initSalinity();
     void Pressure_Limitation_Hyd();

@@ -1258,6 +1258,14 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
         }
     Array vB(vD), wB(wD);
 
+    // HYD_THC_IC_SALT (2026-12-12, user: "option 1 with 0.3 psu"): the routines treat c as a MARKER (c = ca_max = 1
+    // along their currents, IC_DeepWater's 0..1 shape factor; a few blocks copy or interpolate what is there). So
+    // they run on a field that starts at 0 everywhere; what comes back is clipped to 0..1 and becomes a salinity
+    // anomaly S += amplitude * marker [psu], depth-mapped (and smoothed) exactly like the v/w change.
+    const double thc_salt = knob::real(knob::HYD_THC_IC_SALT);
+    if(thc_salt != 0.0)
+        for(int i = 0; i < im; i++) for(int j = 0; j < jm; j++) for(int k = 0; k < km; k++) cD.x[i][j][k] = 0.0;
+
     // 3: the user's routines, unchanged
     ThermoHalineConveyorBelt(*this).run(hD, uD, vD, wD, cD);
 
@@ -1267,6 +1275,7 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
             for(int k = 0; k < km; k++){
                 vD.x[i][j][k] -= vB.x[i][j][k];
                 wD.x[i][j][k] -= wB.x[i][j][k];
+                if(thc_salt != 0.0) cD.x[i][j][k] = std::min(1.0, std::max(0.0, cD.x[i][j][k]));   // marker 0..1
             }
 
     // 3c: HYD_THC_IC_SMOOTH (2026-12-12, user: "they might be a little peaky"). The routines set currents
@@ -1301,8 +1310,12 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
                     if(hD.x[i][j][k] == 0.0){ isurfD[j][k] = i; break; }   // water is i >= first water level
         AtomUtils::damp_wiggles(vD, &isurfD, true, true, true, 1.0, thc_smooth);
         AtomUtils::damp_wiggles(wD, &isurfD, true, true, true, 1.0, thc_smooth);
+        if(thc_salt != 0.0) AtomUtils::damp_wiggles(cD, &isurfD, true, true, true, 1.0, thc_smooth);
         peaky((std::to_string(thc_smooth) + " passes").c_str());
     }
+
+    // HYD_THC_IC_SALT: the routines' salinity change is applied like v/w. Copy of c to report what changed.
+    Array c_before(thc_salt != 0.0 ? c : Array());
 
     // 4: add the change, interpolated by depth, to water cells of the model grid
     const double z_ekman = (mode == 2) ? 200.0 : -1.0;
@@ -1321,6 +1334,10 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
                 const int    i0 = im - 1 - d0, i1 = im - 1 - d1;         // design indices
                 const double dv = (1.0 - f) * vD.x[i0][j][k] + f * vD.x[i1][j][k];
                 const double dw = (1.0 - f) * wD.x[i0][j][k] + f * wD.x[i1][j][k];
+                if(thc_salt != 0.0){
+                    const double mk = (1.0 - f) * cD.x[i0][j][k] + f * cD.x[i1][j][k];      // marker, 0..1
+                    if(mk != 0.0) c.x[i][j][k] += thc_salt * mk / c_35;                       // psu -> c = S/c_35
+                }
                 if(dv == 0.0 && dw == 0.0) continue;
                 v.x[i][j][k] += dv;  w.x[i][j][k] += dw;
                 const double a2 = dv*dv + dw*dw;
@@ -1332,4 +1349,167 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
          << ";  rms |dV| upper 200 m " << (n_up ? std::sqrt(sq_up/n_up) * u_0 : 0.0) << " m/s (" << n_up << " cells)"
          << ", below " << (n_lo ? std::sqrt(sq_lo/n_lo) * u_0 : 0.0) << " m/s (" << n_lo << " cells)"
          << ";  max |dV| " << mx * u_0 << " m/s" << endl;
+    if(thc_salt != 0.0){
+        std::vector<double> sc;  long n_neg = 0, n_fresh = 0, n_hyper = 0; double dsum = 0;
+        for(int i = 0; i < im; i++)
+            for(int j = 0; j < jm; j++)
+                for(int k = 0; k < km; k++){
+                    if(is_land(h, i, j, k) || c.x[i][j][k] == c_before.x[i][j][k]) continue;
+                    const double psu = c.x[i][j][k] * c_35;
+                    sc.push_back(psu); dsum += (c.x[i][j][k] - c_before.x[i][j][k]) * c_35;
+                    if(psu < 0.0) n_neg++; else if(psu < 30.0) n_fresh++; else if(psu > 40.0) n_hyper++;
+                }
+        std::sort(sc.begin(), sc.end());
+        auto pc = [&](double q){ return sc.empty() ? 0.0 : sc[static_cast<std::size_t>(q * (sc.size() - 1))]; };
+        cout << "      OGCM: HYD_THC_IC_SALT=" << thc_salt << " psu  salinity changed in " << sc.size() << " cells: resulting psu min " << pc(0.0)
+             << "  p05 " << pc(0.05) << "  p50 " << pc(0.5) << "  p95 " << pc(0.95) << "  max " << pc(1.0)
+             << ";  mean change " << (sc.empty() ? 0.0 : dsum / sc.size()) << " psu;  cells < 0 psu " << n_neg
+             << ", 0-30 psu " << n_fresh << ", > 40 psu " << n_hyper << endl;
+    }
+}
+/*
+*
+*/
+// HYD_THC_TW (2026-12-12, user: build the thermal-wind initial state). Called after the initial projection and the
+// barotropic seed, so it balances the currents the time loop actually starts from. It inverts the model's OWN chain:
+//   rhs_v:  -bcl_the + C cos(theta) w = 0,   bcl_the = eu (p[j+1]-p[j-1]) / (2 dthe)
+//   rhs_w:  -bcl_phi - C cos(theta) v = 0,   bcl_phi = eu (p[k+1]-p[k-1]) / (2 dphi) / sin_c(theta)
+//   p_hydro[i] = p_hydro[i+1] + rho[i+1] g step_m / 1e5        (ThermoHyd, uniform step_m = L_hyd/(im-1))
+//   rho = Gill(T, S, depth (im-1-i) step_km)                     (r_salt_water, HYD_PHYDRO_SALT=1)
+// with C = 2 omega L_hyd / u_0, eu = HYD_BAROCLINIC_PGF * 1e5 L_hyd / (rho_0 u_0^2 R_Earth).
+// 1. per level, the coordinate pressure gradient that balances the current DIFFERENCE from level im-2 (the top
+//    prognostic level; the skin im-1 is re-pinned to the SST and cannot carry a density anomaly), tapered to 0
+//    within 5 deg of the equator (sin^2 ramp);
+// 2. per level, the least-squares pressure p' for that gradient on the sphere (a gradient field has no curl,
+//    the currents in general do): red-black SOR on the weighted normal equations, coasts no-flux, zero mean;
+// 3. rho'(i+1) = (p'(i) - p'(i+1)) 1e5 / (g step_m), T' = rho' / (d rho/dT) from the Gill formula at that cell.
+// Printed: the fraction of the Coriolis target the model's own central-difference force reaches, and T' by depth.
+void cHydrosphereModel::applyThermalWindIC(){
+    const double bcl = knob::real(knob::HYD_BAROCLINIC_PGF);
+    if(bcl == 0.0){ cout << "      OGCM: HYD_THC_TW needs HYD_BAROCLINIC_PGF != 0 -- skipped" << endl; return; }
+    if(!knob::on(knob::HYD_PHYDRO_SALT))
+        cout << "      OGCM: HYD_THC_TW WARNING: HYD_PHYDRO_SALT=0, the model integrates r_water (no T in the lateral density); the balance will not act" << endl;
+    const double C   = 2.0 * omega * L_hyd / u_0;
+    const double eu  = bcl * 1.0e5 * L_hyd / (r_0_water * u_0 * u_0 * r_Earth * 1.0e3);
+    const double step_m = L_hyd / static_cast<double>(im - 1), step_km = step_m / 1000.0;
+    const int ir = im - 2;                                              // reference level
+    auto colat_deg_to_lat = [&](int j){ return 90.0 - the.z[j] * 180.0 / M_PI; };
+    auto taper = [&](int j){ const double a = std::min(1.0, std::fabs(colat_deg_to_lat(j)) / 5.0);
+                             const double sn = std::sin(0.5 * M_PI * a); return sn * sn; };
+    auto sc = [&](int j){ return std::max(std::sin(the.z[j]), hydMetricSinFloor()); };
+    auto water = [&](int i, int j, int k){ return !is_land(h, i, j, k); };
+
+    std::vector<double> pp(static_cast<std::size_t>(im) * jm * km, 0.0);
+    auto P = [&](int i, int j, int k) -> double& { return pp[(static_cast<std::size_t>(i) * jm + j) * km + k]; };
+    double fit_num = 0, fit_den = 0;
+    int max_sweeps = 0;
+
+    #pragma omp parallel for schedule(dynamic, 1) reduction(+:fit_num, fit_den) reduction(max:max_sweeps)
+    for(int i = 0; i < ir; i++){
+        // targets: coordinate gradients Gt = dp/dtheta, Gp = dp/dphi [bar/rad] at cell centres
+        std::vector<double> Gt(jm * km, 0.0), Gp(jm * km, 0.0);
+        std::vector<char>   wet(jm * km, 0);
+        for(int j = 1; j < jm-1; j++)
+            for(int k = 0; k < km; k++){
+                if(!water(i, j, k) || !water(ir, j, k)) continue;
+                wet[j*km + k] = 1;
+                const double dw = w.x[i][j][k] - w.x[ir][j][k], dv = v.x[i][j][k] - v.x[ir][j][k];
+                const double f  = C * std::cos(the.z[j]) * taper(j);
+                Gt[j*km + k] =  f * dw / eu;
+                Gp[j*km + k] = -f * dv * sc(j) / eu;
+            }
+        // red-black SOR on the normal equations of  min sum_faces w_f ((p_nb - p_c)/d - G_f)^2
+        std::vector<double> q(jm * km, 0.0);
+        const double omega_sor = 1.9;
+        double last = 0.0; int sweep = 0;
+        for(sweep = 0; sweep < 6000; sweep++){
+            double dmax = 0.0, pmax = 1e-30;
+            for(int colour = 0; colour < 2; colour++)
+                for(int j = 1; j < jm-1; j++)
+                    for(int k = 0; k < km; k++){
+                        if(((j + k) & 1) != colour || !wet[j*km + k]) continue;
+                        double a = 0.0, b = 0.0;
+                        const double st = std::sin(the.z[j]);
+                        // theta faces (j+1: + side, j-1: - side), weight sin(theta_face)/dthe^2
+                        for(int s = -1; s <= 1; s += 2){
+                            const int jn = j + s;
+                            if(jn < 1 || jn > jm-2 || !wet[jn*km + k]) continue;
+                            const double wf = std::sin(0.5 * (the.z[j] + the.z[jn]));
+                            const double Gf = 0.5 * (Gt[j*km + k] + Gt[jn*km + k]);
+                            a += wf / (dthe * dthe);  b += wf / (dthe * dthe) * q[jn*km + k] - s * wf * Gf / dthe;
+                        }
+                        // phi faces, periodic, weight 1/(sin(theta) dphi^2)
+                        for(int s = -1; s <= 1; s += 2){
+                            const int kn = (k + s + km) % km;
+                            if(!wet[j*km + kn]) continue;
+                            const double wf = 1.0 / std::max(st, 1e-3);
+                            const double Gf = 0.5 * (Gp[j*km + k] + Gp[j*km + kn]);
+                            a += wf / (dphi * dphi);  b += wf / (dphi * dphi) * q[j*km + kn] - s * wf * Gf / dphi;
+                        }
+                        if(a <= 0.0) continue;
+                        const double nv = (1.0 - omega_sor) * q[j*km + k] + omega_sor * b / a;
+                        dmax = std::max(dmax, std::fabs(nv - q[j*km + k]));
+                        q[j*km + k] = nv;  pmax = std::max(pmax, std::fabs(nv));
+                    }
+            last = dmax / pmax;
+            if(sweep > 50 && last < 1.0e-9) break;
+        }
+        max_sweeps = std::max(max_sweeps, sweep);
+        // zero mean (cos-lat weighted) over the level's wet cells
+        double sm = 0, sw = 0;
+        for(int j = 1; j < jm-1; j++) for(int k = 0; k < km; k++)
+            if(wet[j*km + k]){ const double cw = std::sin(the.z[j]); sm += cw * q[j*km + k]; sw += cw; }
+        const double mean = sw > 0 ? sm / sw : 0.0;
+        for(int j = 1; j < jm-1; j++) for(int k = 0; k < km; k++)
+            if(wet[j*km + k]) P(i, j, k) = q[j*km + k] - mean;
+        // fit with the model's own operator: central differences, land faces substituted by the centre value
+        for(int j = 1; j < jm-1; j++)
+            for(int k = 1; k < km-1; k++){
+                if(!wet[j*km + k]) continue;
+                const double pc = P(i, j, k);
+                const double pTp = water(i, j+1, k) ? P(i, j+1, k) : pc, pTm = water(i, j-1, k) ? P(i, j-1, k) : pc;
+                const double pPp = water(i, j, k+1) ? P(i, j, k+1) : pc, pPm = water(i, j, k-1) ? P(i, j, k-1) : pc;
+                const double ft = eu * (pTp - pTm) / (2.0 * dthe), fp = eu * (pPp - pPm) / (2.0 * dphi) / sc(j);
+                const double f  = C * std::cos(the.z[j]) * taper(j);
+                const double ct = f * (w.x[i][j][k] - w.x[ir][j][k]), cp = -f * (v.x[i][j][k] - v.x[ir][j][k]);
+                const double cw = std::sin(the.z[j]);
+                fit_num += cw * ((ft - ct) * (ft - ct) + (fp - cp) * (fp - cp));
+                fit_den += cw * (ct * ct + cp * cp);
+            }
+    }
+
+    // 3: density and temperature anomaly, level i+1 from the pressure step between i+1 and i
+    const double bands[5] = {0, 200, 1000, 3000, 1e9};
+    double s2[4] = {0, 0, 0, 0}, sw2[4] = {0, 0, 0, 0}, tmax = 0; long n_set = 0;
+    for(int j = 1; j < jm-1; j++)
+        for(int k = 0; k < km; k++)
+            for(int i = 0; i < ir; i++){
+                const int l = i + 1;                                     // level whose density sets p[i] - p[i+1]
+                if(!water(i, j, k) || !water(l, j, k) || !water(ir, j, k)) continue;
+                const double drho = (P(i, j, k) - (l < ir ? P(l, j, k) : 0.0)) * 1.0e5 / (g * step_m);
+                if(drho == 0.0) continue;
+                const double p_km = (im - 1 - l) * step_km;
+                const double S  = c.x[l][j][k] * c_35;
+                auto gill = [&](double tc){
+                    const double C_p = 999.83 + 5.053 * p_km - 0.048 * p_km * p_km;
+                    const double beta_p = 0.808 - 0.0085 * p_km;
+                    const double alfa = 0.0708 * (1.0 + 0.351 * p_km + 0.068 * (1.0 - 0.0683 * p_km) * tc);
+                    const double gam  = 0.003 * (1.0 - 0.059 * p_km - 0.012 * (1.0 - 0.064 * p_km) * tc);
+                    return C_p + beta_p * S - alfa * tc - gam * (35.0 - S) * tc; };
+                const double tc = t.x[l][j][k] * t_0 - t_0;
+                const double drdT = (gill(tc + 0.01) - gill(tc - 0.01)) / 0.02;   // kg/m3 per K, < 0
+                if(drdT > -1e-3) continue;                                         // near the density maximum: skip
+                const double dT = drho / drdT;                                     // K
+                t.x[l][j][k] += dT / t_0;
+                tn.x[l][j][k] = t.x[l][j][k];         // RK4 integrates from tn: without this the anomaly is discarded at iteration 1
+                n_set++; tmax = std::max(tmax, std::fabs(dT));
+                const double z = (im - 1 - l) * step_m;                            // the model's own (uniform) depth here
+                for(int b = 0; b < 4; b++) if(z >= bands[b] && z < bands[b+1]){ s2[b] += dT*dT; sw2[b] += 1; }
+            }
+    cout << "      OGCM: HYD_THC_TW  thermal-wind temperature anomaly in " << n_set << " cells"
+         << ";  balance reached by the model's own force: " << (fit_den > 0 ? 100.0 * (1.0 - std::sqrt(fit_num / fit_den)) : 0.0)
+         << " % (1 - rms residual / rms Coriolis), SOR sweeps <= " << max_sweeps
+         << ";  rms T' 0-200 / 200-1000 / 1000-3000 / >3000 m: ";
+    for(int b = 0; b < 4; b++) cout << (sw2[b] > 0 ? std::sqrt(s2[b] / sw2[b]) : 0.0) << (b < 3 ? " / " : " K");
+    cout << ";  max |T'| " << tmax << " K" << endl;
 }

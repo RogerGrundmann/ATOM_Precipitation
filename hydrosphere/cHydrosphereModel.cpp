@@ -616,6 +616,11 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
     // rather than a zero field. Also projects the (restored, on restart) field.
     PressureSolverHyd(*this).project_velocity(60);
     PressureSolverHyd(*this).apply_barotropic_mode_split();   // seed the barotropic mode into the IC (both depth modes)
+    // HYD_THC_TW (2026-12-12): balance the projected currents with a temperature anomaly (fresh deep runs only).
+    if(restart_from_iter < 0 && knob::on(knob::HYD_THC_TW)){
+        if(ocean_depth_mode == "deep") applyThermalWindIC();
+        else cout << "      OGCM: HYD_THC_TW ignored: ocean_depth_mode is not \"deep\"" << endl;
+    }
 
     // ---- Convergence monitor (report-only), mirror of the atmosphere's ------------
     // Every conv_stride iters, sample two slow volume-integral metrics — mean ocean
@@ -845,6 +850,68 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
              << std::setw(13) << (now[2]-ta_start[2]) - sum[2] << std::defaultfloat << endl;
     };
 
+    // HYD_KE_ATTRIB (2026-12-12, print-only, default off): the kinetic-energy twin of HYD_T_ATTRIB. Volume-mean
+    // 0.5 |V|^2 [m2/s2] (cos-lat * dz weights, water cells i <= im-2, the skin carries dz = 0) differenced after each
+    // stage and charged to it, in four depth bands of the STRETCHED grid. Reads u, v, w; writes nothing.
+    static const bool ke_attrib = [](){ return knob::on(knob::HYD_KE_ATTRIB); }();
+    const char* ka_name[] = {"RK4", "project_velocity", "barotropic mode split", "damp_baroclinic_deviation",
+                             "Thermo + turbulence", "valueLimitation", "BC + wall BC", "polar filter", "rest (t filter, pin, store)"};
+    constexpr int ka_n = 9;
+    double ka_cum[ka_n][4] = {};
+    double ka_prev[4] = {0, 0, 0, 0}, ka_start[4] = {0, 0, 0, 0};
+    auto ka_means = [&](double out[4]){
+        double s[4] = {0, 0, 0, 0}, wsum[4] = {0, 0, 0, 0};
+        double s0 = 0, s1 = 0, s2 = 0, s3 = 0, w0 = 0, w1 = 0, w2 = 0, w3 = 0;
+        #pragma omp parallel for reduction(+:s0,s1,s2,s3,w0,w1,w2,w3) schedule(static)
+        for(int j = 0; j < jm; j++){
+            const double coslat = sin(the.z[j]);
+            for(int i = 0; i < im-1; i++){
+                const double dz = (rad.z[i+1] - rad.z[i]) * L_hyd;
+                const double depth = (rad.z[im-1] - rad.z[i]) * L_hyd;
+                const double wt = coslat * dz;
+                const int b = depth <= 200.0 ? 1 : (depth <= 3000.0 ? 2 : 3);
+                for(int k = 0; k < km; k++)
+                    if(is_water(h, i, j, k)){
+                        const double uu = u.x[i][j][k] * u_0, vv = v.x[i][j][k] * u_0, ww = w.x[i][j][k] * u_0;
+                        const double e = wt * 0.5 * (uu*uu + vv*vv + ww*ww);
+                        s0 += e; w0 += wt;
+                        if(b == 1){ s1 += e; w1 += wt; } else if(b == 2){ s2 += e; w2 += wt; } else { s3 += e; w3 += wt; }
+                    }
+            }
+        }
+        s[0] = s0; s[1] = s1; s[2] = s2; s[3] = s3; wsum[0] = w0; wsum[1] = w1; wsum[2] = w2; wsum[3] = w3;
+        for(int q = 0; q < 4; q++) out[q] = wsum[q] > 0 ? s[q] / wsum[q] : 0.0;
+    };
+    auto ka_mark = [&](int st){
+        if(!ke_attrib) return;
+        double now[4]; ka_means(now);
+        for(int q = 0; q < 4; q++){ ka_cum[st][q] += now[q] - ka_prev[q]; ka_prev[q] = now[q]; }
+    };
+    if(ke_attrib){ ka_means(ka_prev); for(int q = 0; q < 4; q++) ka_start[q] = ka_prev[q]; }
+    auto ka_print = [&](){
+        if(!ke_attrib) return;
+        double now[4]; ka_means(now);
+        cout << "      OGCM: [KE ATTRIB] iter " << total_iter_count << "  mean KE now [m2/s2]  all / 0-200 m / 200-3000 m / >3000 m: "
+             << std::scientific << std::setprecision(4) << now[0] << " / " << now[1] << " / " << now[2] << " / " << now[3]
+             << std::defaultfloat << endl;
+        cout << "      OGCM: [KE ATTRIB]   cumulative change since the loop start, as a percentage of the start value per band" << endl;
+        double sum[4] = {0, 0, 0, 0};
+        for(int st = 0; st <= ka_n; st++){
+            const bool net = (st == ka_n);
+            cout << "      OGCM: [KE ATTRIB]   " << std::left << std::setw(30) << (net ? "NET (sum)" : ka_name[st]) << std::right
+                 << std::fixed << std::setprecision(2);
+            for(int q = 0; q < 4; q++){
+                const double v = net ? sum[q] : ka_cum[st][q];
+                if(!net) sum[q] += ka_cum[st][q];
+                cout << std::setw(11) << (ka_start[q] > 0 ? 100.0 * v / ka_start[q] : 0.0) << " %";
+            }
+            cout << std::defaultfloat << endl;
+        }
+        cout << "      OGCM: [KE ATTRIB]   unattributed " << std::scientific << std::setprecision(2);
+        for(int q = 0; q < 4; q++) cout << " " << (now[q] - ka_start[q]) - sum[q];
+        cout << std::defaultfloat << endl;
+    };
+
     int hyd_last_saved = -1;   // last periodic restart written by this loop (rolling restarts, 2026-09-27)
     for(iter_n = 1; iter_n <= nm; iter_n++){
 
@@ -899,6 +966,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         wbudget_capture = false;   // wbud_* now hold this iter's term split
         record_stage(1);           // stage 1: after RK4
         ta_mark(0);
+        ka_mark(0);
 
         // First-NaN scanner — pinpoint the prognostic field + cell + iter of the
         // ~iter700 polar-velocity blow-up (project RESUME 2026-06-28). Runs right
@@ -925,12 +993,15 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
             // the consistent source is blind to the cell checkerboard so it no longer
             // feeds back. See project_hydro_continuity_checkerboard.
             PressureSolverHyd(*this).project_velocity(60);
+            ka_mark(1);
             PressureSolverHyd(*this).apply_barotropic_mode_split();   // impose wind-driven barotropic mode (both depth modes)
+            ka_mark(2);
             // HYD_BC_DRAG, default 0 = off. The velocity-proportional sink the ocean lacks,
             // applied to the BAROCLINIC deviation -- the component the re-pin above leaves
             // alone. Order relative to the split is immaterial: the two act on orthogonal
             // parts of the column. See PressureSolverHyd::damp_baroclinic_deviation.
             PressureSolverHyd(*this).damp_baroclinic_deviation();
+            ka_mark(3);
             record_stage(2);   // stage 2: after the pressure projection + barotropic mode split
             AtomUtils::damp_wiggles(p_dyn, &i_bathymetry, true, true, true);
 
@@ -948,6 +1019,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
             }
         }  // iter_n % heavy_block_stride == 0
         ta_mark(1);
+        ka_mark(4);
 
         // Post-heavy-block NaN scan — the post-RK4 scan above showed the prognostic
         // fields stay finite while the EkmanPumping diagnostic goes NaN ~iter700, so
@@ -963,6 +1035,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
 
         UtilsHyd(*this).valueLimitationHyd();
         ta_mark(2);
+        ka_mark(5);
 
         BC_Hyd(*this).bcRadius();
         BC_Hyd(*this).bcTheta();
@@ -974,6 +1047,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         }
         record_stage(3);   // stage 3: after valueLimitation + BC + wall BC
         ta_mark(3);
+        ka_mark(6);
 
         // Polar zonal (φ) filter — root-cause stabiliser for the high-latitude blow-up,
         // ported from the atmosphere (cAtmosphereModel.cpp). The ocean grid has the same
@@ -989,6 +1063,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
 
         record_stage(4);   // stage 4: after the polar zonal filter (final u,v,w)
         ta_mark(4);
+        ka_mark(7);
 
         // Temperature wiggle damping — cure the deep high-latitude T instability.
         // The momentum/pressure/turbulence fields are de-checkerboarded every iter
@@ -1081,6 +1156,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         ta_mark(6);
         UtilsHyd(*this).storeIntermediateData3D(1.0);
         ta_mark(7);
+        ka_mark(8);
 
         // Convergence monitor: sample the slow integral metrics and report secular drift.
         // Report-only — never stops the run. See the setup block before the loop for why
@@ -1121,6 +1197,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
 
         if(iter_n % checkpoint == 0){
             ta_print();
+            ka_print();
             print_min_max_hyd();
 
             UtilsHyd(*this).writeFile(bathymetry_name, output_path, true);
