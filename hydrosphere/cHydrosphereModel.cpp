@@ -27,6 +27,24 @@ using namespace std;
 using namespace tinyxml2;
 using namespace AtomUtils;
 
+// HYD_THC_BT (2026-12-12): column means (unweighted over water cells, the barotropic split's own definition) taken
+// before and after applyThermohalineIC, file-scope so that sizeof(cHydrosphereModel) does not move.
+namespace {
+    std::vector<double> thcbt_v0, thcbt_w0;   // before the conveyor
+    std::vector<char>   thcbt_mask;           // columns the conveyor changed
+    void thcbt_colmeans(const cHydrosphereModel& m, std::vector<double>& mv, std::vector<double>& mw){
+        mv.assign(m.jm * m.km, 0.0); mw.assign(m.jm * m.km, 0.0);
+        #pragma omp parallel for schedule(static)
+        for(int j = 0; j < m.jm; j++)
+            for(int k = 0; k < m.km; k++){
+                int c = 0; double sv = 0, sw = 0;
+                for(int i = 0; i < m.im; i++)
+                    if(is_water(m.h, i, j, k)){ sv += m.v.x[i][j][k]; sw += m.w.x[i][j][k]; ++c; }
+                if(c){ mv[j*m.km + k] = sv / c; mw[j*m.km + k] = sw / c; }
+            }
+    }
+}
+
 extern std::vector<std::vector<double> > m_node_weights;
 
 cHydrosphereModel* cHydrosphereModel::m_model = NULL;
@@ -347,7 +365,16 @@ void cHydrosphereModel::RunTimeSlice(int Ma){
     // HYD_THC_IC (2026-12-12, default 0 = off): the user's conveyor-belt currents, restored from
     // 06e80fb^ with v/w only and depth-based levels; see applyThermohalineIC (InitValues_Hyd.cpp).
     if(const int thc = knob::integer(knob::HYD_THC_IC); thc != 0){
-        if(ocean_depth_mode == "deep") applyThermohalineIC(thc);
+        if(ocean_depth_mode == "deep"){
+            const bool bt = knob::on(knob::HYD_THC_BT);
+            if(bt) thcbt_colmeans(*this, thcbt_v0, thcbt_w0);
+            applyThermohalineIC(thc);
+            if(bt){
+                std::vector<double> v1, w1; thcbt_colmeans(*this, v1, w1);
+                thcbt_mask.assign(jm * km, 0);
+                for(int q = 0; q < jm * km; q++) thcbt_mask[q] = (v1[q] != thcbt_v0[q] || w1[q] != thcbt_w0[q]);
+            }
+        }
         else cout << "      OGCM: HYD_THC_IC=" << thc << " ignored: ocean_depth_mode is not \"deep\"" << endl;
     }
 
@@ -616,6 +643,24 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
     // rather than a zero field. Also projects the (restored, on restart) field.
     PressureSolverHyd(*this).project_velocity(60);
     PressureSolverHyd(*this).apply_barotropic_mode_split();   // seed the barotropic mode into the IC (both depth modes)
+    // HYD_THC_BT (2026-12-12): the split re-pins every column's depth mean to v_bt/w_bt every iteration, and
+    // HYD_KE_ATTRIB measured it removing 66 % of the conveyor's kinetic energy in 50 iterations. Add the conveyor's
+    // own column mean, as it stands AFTER the initial projection, to the target in the columns the conveyor changed.
+    if(restart_from_iter < 0 && !thcbt_mask.empty()){
+        std::vector<double> v2, w2; thcbt_colmeans(*this, v2, w2);
+        long n = 0; double s2 = 0, sw = 0, mx = 0;
+        for(int j = 0; j < jm; j++)
+            for(int k = 0; k < km; k++){
+                const int q = j*km + k;
+                if(!thcbt_mask[q]) continue;
+                const double dv = v2[q] - thcbt_v0[q], dw = w2[q] - thcbt_w0[q];
+                v_bt.y[j][k] += dv; w_bt.y[j][k] += dw; ++n;
+                const double sp = std::sqrt(dv*dv + dw*dw) * u_0, cw = sin(the.z[j]);
+                s2 += cw * sp * sp; sw += cw; mx = std::max(mx, sp);
+            }
+        cout << "      OGCM: HYD_THC_BT  conveyor column mean added to the barotropic target in " << n
+             << " columns: rms " << (sw > 0 ? 100.0 * std::sqrt(s2 / sw) : 0.0) << " cm/s, max " << 100.0 * mx << " cm/s" << endl;
+    }
     // HYD_THC_TW (2026-12-12): balance the projected currents with a temperature anomaly (fresh deep runs only).
     if(restart_from_iter < 0 && knob::on(knob::HYD_THC_TW)){
         if(ocean_depth_mode == "deep") applyThermalWindIC();
