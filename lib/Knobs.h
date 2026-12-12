@@ -197,6 +197,7 @@ enum Kind { Result, Diag };   // Diag = print, dump or output cadence only; cann
     X(HYD_BC_DRAG, "0.0", Result, 'R', "numerical, not physical") \
     X(HYD_BUOY_CONSISTENT, "0.0", Result, 'R', "radial runaway; HYDRO_SPLIT") \
     X(HYD_KE_SPLIT, "0", Diag, 'D', "print/dump only") \
+    X(HYD_T_ATTRIB, "0", Diag, 'D', "print-only: cumulative volume-mean ocean T change charged to each loop stage (2026-12-12, deep-mode warming)") \
     X(HYD_METRIC_RADIUS, "6370.0", Result, 'F', "default 6370 km since 09-30 (user); profile stays bottom-intensified (structural, OCN-PROF)") \
     X(HYD_METRIC_SIN_FLOOR, "0.26", Result, 'P', "0.26 since 09-28, was 0.4 (ro_osf26/40: 75-90 KE -7.5 %, equatorward null; matches the atmosphere)") \
     X(HYD_NUE_GRAD, "0.0", Result, 'R', "off; would inherit the broken metric") \

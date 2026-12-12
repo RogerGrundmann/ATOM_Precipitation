@@ -747,6 +747,64 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         if(cf) cf << "iter,mean_T_K,drift_T_pct,drift_T_K,mean_KE_m2s2,drift_KE_pct,converged\n";
     }
 
+    // HYD_T_ATTRIB (2026-12-12, print-only, default off): charges the change of the volume-mean ocean
+    // temperature to each stage of the loop, split into the upper 200 m and the water below, on the
+    // SAME cos-lat * dz weights as ocean_mean_T (so the skin level im-1, dz = 0, carries no weight and
+    // the SST pin shows up only through what it does to i = im-2). Reads t, writes nothing.
+    static const bool t_attrib = [](){ return knob::on(knob::HYD_T_ATTRIB); }();
+    const char* ta_name[] = {"RK4", "heavy (proj+Thermo+turb)", "valueLimitation", "BC + wall BC",
+                             "polar filter", "damp_wiggles(t)", "SST pin", "storeIntermediate"};
+    constexpr int ta_n = 8;
+    double ta_cum[ta_n][3] = {};          // [stage][all, upper 200 m, below]
+    double ta_prev[3] = {0.0, 0.0, 0.0};
+    auto ta_means = [&](double out[3]){
+        double s0 = 0, w0 = 0, s1 = 0, w1 = 0, s2 = 0, w2 = 0;
+        #pragma omp parallel for reduction(+:s0,w0,s1,w1,s2,w2) schedule(static)
+        for(int j = 0; j < jm; j++){
+            const double coslat = sin(the.z[j]);
+            for(int i = 0; i < im-1; i++){
+                const double dz = (rad.z[i+1] - rad.z[i]) * L_hyd;
+                const double depth = (rad.z[im-1] - rad.z[i]) * L_hyd;
+                const double wt = coslat * dz;
+                const bool up = depth <= 200.0;
+                for(int k = 0; k < km; k++)
+                    if(is_water(h, i, j, k)){
+                        const double tv = wt * t.x[i][j][k] * t_0;
+                        s0 += tv; w0 += wt;
+                        if(up){ s1 += tv; w1 += wt; } else { s2 += tv; w2 += wt; }
+                    }
+            }
+        }
+        out[0] = w0 > 0 ? s0/w0 : 0; out[1] = w1 > 0 ? s1/w1 : 0; out[2] = w2 > 0 ? s2/w2 : 0;
+    };
+    auto ta_mark = [&](int st){
+        if(!t_attrib) return;
+        double now[3]; ta_means(now);
+        for(int q = 0; q < 3; q++){ ta_cum[st][q] += now[q] - ta_prev[q]; ta_prev[q] = now[q]; }
+    };
+    double ta_start[3] = {0.0, 0.0, 0.0};
+    if(t_attrib){ ta_means(ta_prev); for(int q = 0; q < 3; q++) ta_start[q] = ta_prev[q]; }
+    auto ta_print = [&](){
+        if(!t_attrib) return;
+        double now[3]; ta_means(now);
+        cout << "      OGCM: [T ATTRIB] iter " << total_iter_count
+             << "  cumulative change of the mean ocean T [K]:  all / upper 200 m / below 200 m" << endl;
+        double sum[3] = {0, 0, 0};
+        for(int st = 0; st < ta_n; st++){
+            cout << "      OGCM: [T ATTRIB]   " << std::left << std::setw(28) << ta_name[st] << std::right
+                 << std::scientific << std::setprecision(4)
+                 << std::setw(13) << ta_cum[st][0] << std::setw(13) << ta_cum[st][1]
+                 << std::setw(13) << ta_cum[st][2] << std::defaultfloat << endl;
+            for(int q = 0; q < 3; q++) sum[q] += ta_cum[st][q];
+        }
+        cout << "      OGCM: [T ATTRIB]   " << std::left << std::setw(28) << "NET (sum)" << std::right
+             << std::scientific << std::setprecision(4)
+             << std::setw(13) << sum[0] << std::setw(13) << sum[1] << std::setw(13) << sum[2] << endl;
+        cout << "      OGCM: [T ATTRIB]   " << std::left << std::setw(28) << "unattributed" << std::right
+             << std::setw(13) << (now[0]-ta_start[0]) - sum[0] << std::setw(13) << (now[1]-ta_start[1]) - sum[1]
+             << std::setw(13) << (now[2]-ta_start[2]) - sum[2] << std::defaultfloat << endl;
+    };
+
     int hyd_last_saved = -1;   // last periodic restart written by this loop (rolling restarts, 2026-09-27)
     for(iter_n = 1; iter_n <= nm; iter_n++){
 
@@ -800,6 +858,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
 
         wbudget_capture = false;   // wbud_* now hold this iter's term split
         record_stage(1);           // stage 1: after RK4
+        ta_mark(0);
 
         // First-NaN scanner — pinpoint the prognostic field + cell + iter of the
         // ~iter700 polar-velocity blow-up (project RESUME 2026-06-28). Runs right
@@ -848,6 +907,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
                 AtomUtils::damp_wiggles(nue, &i_bathymetry, true, true, true);
             }
         }  // iter_n % heavy_block_stride == 0
+        ta_mark(1);
 
         // Post-heavy-block NaN scan — the post-RK4 scan above showed the prognostic
         // fields stay finite while the EkmanPumping diagnostic goes NaN ~iter700, so
@@ -862,6 +922,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         }
 
         UtilsHyd(*this).valueLimitationHyd();
+        ta_mark(2);
 
         BC_Hyd(*this).bcRadius();
         BC_Hyd(*this).bcTheta();
@@ -872,6 +933,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
             TurbulenceHyd(*this).apply_wall_bc();
         }
         record_stage(3);   // stage 3: after valueLimitation + BC + wall BC
+        ta_mark(3);
 
         // Polar zonal (φ) filter — root-cause stabiliser for the high-latitude blow-up,
         // ported from the atmosphere (cAtmosphereModel.cpp). The ocean grid has the same
@@ -886,6 +948,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         AtomUtils::polar_zonal_filter(w, the.z, &i_bathymetry, 30.0, 12, 3.0);
 
         record_stage(4);   // stage 4: after the polar zonal filter (final u,v,w)
+        ta_mark(4);
 
         // Temperature wiggle damping — cure the deep high-latitude T instability.
         // The momentum/pressure/turbulence fields are de-checkerboarded every iter
@@ -897,6 +960,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         // the smooth thermocline essentially unchanged. Applied every iter, all
         // axes (the deep mode is not purely vertical), like the p_dyn treatment.
         AtomUtils::damp_wiggles(t, &i_bathymetry, true, true, true);
+        ta_mark(5);
 
         // Sustained surface heat-flux forcing: relax the ocean surface temperature
         // toward the prescribed atmospheric SST (snapshot in t_surf_fix at init) every
@@ -935,7 +999,9 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
 
 //        UtilsHyd(*this).findResiduumHyd();
 
+        ta_mark(6);
         UtilsHyd(*this).storeIntermediateData3D(1.0);
+        ta_mark(7);
 
         // Convergence monitor: sample the slow integral metrics and report secular drift.
         // Report-only — never stops the run. See the setup block before the loop for why
@@ -975,6 +1041,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
 //        print_min_max_hyd();
 
         if(iter_n % checkpoint == 0){
+            ta_print();
             print_min_max_hyd();
 
             UtilsHyd(*this).writeFile(bathymetry_name, output_path, true);
