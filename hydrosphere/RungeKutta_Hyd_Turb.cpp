@@ -5,6 +5,7 @@
 
 #include "cHydrosphereModel.h"
 #include "HydHorizViscosity.h"
+#include "HydTAttrib.h"
 #include "HydBuoyancy.h"
 
 #include <cstdint>
@@ -199,6 +200,8 @@ void cHydrosphereModel::solveRungeKutta_Hydrosphere_Turb(){
                 cHydrosphereModel::RHS_Hydrosphere_Turb(i, j, k, geo);
 
                 double kt1   = rhs_t.x[i][j][k];
+                if(hyd_tattrib::on){ const std::size_t id = (static_cast<std::size_t>(i) * jm + j) * km + k;
+                    for(int q = 0; q < hyd_tattrib::nterm; q++) hyd_tattrib::acc[q][id] += 1.0 * dt_sixth * hyd_tattrib::term[q][id]; }
                 double ku1   = rhs_u.x[i][j][k];
                 double kv1   = rhs_v.x[i][j][k];
                 double kw1   = rhs_w.x[i][j][k];
@@ -218,6 +221,8 @@ void cHydrosphereModel::solveRungeKutta_Hydrosphere_Turb(){
                 cHydrosphereModel::RHS_Hydrosphere_Turb(i, j, k, geo);
 
                 double kt2   = rhs_t.x[i][j][k];
+                if(hyd_tattrib::on){ const std::size_t id = (static_cast<std::size_t>(i) * jm + j) * km + k;
+                    for(int q = 0; q < hyd_tattrib::nterm; q++) hyd_tattrib::acc[q][id] += 2.0 * dt_sixth * hyd_tattrib::term[q][id]; }
                 double ku2   = rhs_u.x[i][j][k];
                 double kv2   = rhs_v.x[i][j][k];
                 double kw2   = rhs_w.x[i][j][k];
@@ -237,6 +242,8 @@ void cHydrosphereModel::solveRungeKutta_Hydrosphere_Turb(){
                 cHydrosphereModel::RHS_Hydrosphere_Turb(i, j, k, geo);
 
                 double kt3   = rhs_t.x[i][j][k];
+                if(hyd_tattrib::on){ const std::size_t id = (static_cast<std::size_t>(i) * jm + j) * km + k;
+                    for(int q = 0; q < hyd_tattrib::nterm; q++) hyd_tattrib::acc[q][id] += 2.0 * dt_sixth * hyd_tattrib::term[q][id]; }
                 double ku3   = rhs_u.x[i][j][k];
                 double kv3   = rhs_v.x[i][j][k];
                 double kw3   = rhs_w.x[i][j][k];
@@ -256,6 +263,8 @@ void cHydrosphereModel::solveRungeKutta_Hydrosphere_Turb(){
                 cHydrosphereModel::RHS_Hydrosphere_Turb(i, j, k, geo);
 
                 double kt4   = rhs_t.x[i][j][k];
+                if(hyd_tattrib::on){ const std::size_t id = (static_cast<std::size_t>(i) * jm + j) * km + k;
+                    for(int q = 0; q < hyd_tattrib::nterm; q++) hyd_tattrib::acc[q][id] += 1.0 * dt_sixth * hyd_tattrib::term[q][id]; }
                 double ku4   = rhs_u.x[i][j][k];
                 double kv4   = rhs_v.x[i][j][k];
                 double kw4   = rhs_w.x[i][j][k];

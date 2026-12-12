@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include "cHydrosphereModel.h"
+#include "HydTAttrib.h"
 #include "HydHorizViscosity.h"
 #include "HydBuoyancy.h"
 #include "Utils.h"
@@ -1046,6 +1047,13 @@ void cHydrosphereModel::RHS_Hydrosphere_Turb(int i, int j, int k, const CellGeom
     const double dissip_heat_t = std::min(coeff_energy_p * nue_here * strain2, dissip_cap);
 
     rhs_t.x[i][j][k] = pressure_t - transport_t + diffusion_t + dissip_heat_t;
+    if(hyd_tattrib::on){                                   // HYD_T_ATTRIB RK4 split (print-only)
+        const std::size_t id = (static_cast<std::size_t>(i) * jm + j) * km + k;
+        hyd_tattrib::term[0][id] = pressure_t;
+        hyd_tattrib::term[1][id] = -transport_t;
+        hyd_tattrib::term[2][id] = diffusion_t;
+        hyd_tattrib::term[3][id] = dissip_heat_t;
+    }
 
     // ==================================================================================
     // HYD_SFC_FLUX=<c_H in W/(m^2 K)> -- THE AIR-SEA HEAT FLUX. Default 0 = OFF and

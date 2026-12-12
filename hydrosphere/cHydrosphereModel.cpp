@@ -20,6 +20,7 @@ void rollRestart(const std::string& out, const char* model, int Ma, int iter, in
 #include "PressureSolverHyd.h"
 #include "ThermoHyd.h"
 #include "UtilsHyd.h"
+#include "HydTAttrib.h"
 #include "TurbulenceHyd.h"
 
 using namespace std;
@@ -791,6 +792,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
     };
     double ta_start[3] = {0.0, 0.0, 0.0};
     if(t_attrib){ ta_means(ta_prev); for(int q = 0; q < 3; q++) ta_start[q] = ta_prev[q]; }
+    if(t_attrib) hyd_tattrib::allocate(static_cast<std::size_t>(im) * jm * km);
     auto ta_print = [&](){
         if(!t_attrib) return;
         double now[3]; ta_means(now);
@@ -803,6 +805,37 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
                  << std::setw(13) << ta_cum[st][0] << std::setw(13) << ta_cum[st][1]
                  << std::setw(13) << ta_cum[st][2] << std::defaultfloat << endl;
             for(int q = 0; q < 3; q++) sum[q] += ta_cum[st][q];
+        }
+        {   // RK4 split: volume-weighted mean of the accumulated dt-weighted rhs_t terms (same weights)
+            const char* tn_[] = {"  RK4: pressure work", "  RK4: advection", "  RK4: diffusion", "  RK4: dissipation heat"};
+            double r[hyd_tattrib::nterm][3] = {};
+            for(int q = 0; q < hyd_tattrib::nterm; q++){
+                double s0 = 0, w0 = 0, s1 = 0, w1 = 0, s2 = 0, w2 = 0;
+                #pragma omp parallel for reduction(+:s0,w0,s1,w1,s2,w2) schedule(static)
+                for(int j = 0; j < jm; j++){
+                    const double coslat = sin(the.z[j]);
+                    for(int i = 0; i < im-1; i++){
+                        const double dz = (rad.z[i+1] - rad.z[i]) * L_hyd;
+                        const bool up = (rad.z[im-1] - rad.z[i]) * L_hyd <= 200.0;
+                        const double wt = coslat * dz;
+                        for(int k = 0; k < km; k++)
+                            if(is_water(h, i, j, k)){
+                                const double a = wt * hyd_tattrib::acc[q][(static_cast<std::size_t>(i) * jm + j) * km + k] * t_0;
+                                s0 += a; w0 += wt;
+                                if(up){ s1 += a; w1 += wt; } else { s2 += a; w2 += wt; }
+                            }
+                    }
+                }
+                r[q][0] = w0 > 0 ? s0/w0 : 0; r[q][1] = w1 > 0 ? s1/w1 : 0; r[q][2] = w2 > 0 ? s2/w2 : 0;
+                cout << "      OGCM: [T ATTRIB]   " << std::left << std::setw(28) << tn_[q] << std::right
+                     << std::scientific << std::setprecision(4)
+                     << std::setw(13) << r[q][0] << std::setw(13) << r[q][1] << std::setw(13) << r[q][2] << std::defaultfloat << endl;
+            }
+            cout << "      OGCM: [T ATTRIB]   " << std::left << std::setw(28) << "  RK4: remainder" << std::right
+                 << std::scientific << std::setprecision(4);
+            for(int c3 = 0; c3 < 3; c3++)
+                cout << std::setw(13) << ta_cum[0][c3] - (r[0][c3] + r[1][c3] + r[2][c3] + r[3][c3]);
+            cout << std::defaultfloat << endl;
         }
         cout << "      OGCM: [T ATTRIB]   " << std::left << std::setw(28) << "NET (sum)" << std::right
              << std::scientific << std::setprecision(4)
@@ -991,10 +1024,21 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
                 }
             }
         }
-        if(damp_t_mass)
-            AtomUtils::damp_wiggles_mass(t, t_mass, damp_t_vert, true, true);
-        else
-            AtomUtils::damp_wiggles(t, &i_bathymetry, damp_t_vert, true, true);
+        // HYD_DAMP_T_VERT_STRENGTH (2026-12-12, default 1.0 = shipped): strength of the radial pass alone.
+        // Both filters run the axes in the order k, j, i, so a horizontal call followed by a radial call
+        // is the same arithmetic as the single call; at 1.0 the single call is kept (byte-identical).
+        static const double t_vert_s = knob::real(knob::HYD_DAMP_T_VERT_STRENGTH);
+        if(t_vert_s == 1.0){
+            if(damp_t_mass) AtomUtils::damp_wiggles_mass(t, t_mass, damp_t_vert, true, true);
+            else            AtomUtils::damp_wiggles(t, &i_bathymetry, damp_t_vert, true, true);
+        } else {
+            if(damp_t_mass) AtomUtils::damp_wiggles_mass(t, t_mass, false, true, true);
+            else            AtomUtils::damp_wiggles(t, &i_bathymetry, false, true, true);
+            if(damp_t_vert && t_vert_s > 0.0){
+                if(damp_t_mass) AtomUtils::damp_wiggles_mass(t, t_mass, true, false, false, t_vert_s);
+                else            AtomUtils::damp_wiggles(t, &i_bathymetry, true, false, false, t_vert_s);
+            }
+        }
         ta_mark(5);
 
         // Sustained surface heat-flux forcing: relax the ocean surface temperature

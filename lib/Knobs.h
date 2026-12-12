@@ -197,6 +197,7 @@ enum Kind { Result, Diag };   // Diag = print, dump or output cadence only; cann
     X(HYD_BC_DRAG, "0.0", Result, 'R', "numerical, not physical") \
     X(HYD_BUOY_CONSISTENT, "0.0", Result, 'R', "radial runaway; HYDRO_SPLIT") \
     X(HYD_DAMP_T_MASS, "0", Result, 'R', "in-loop Shapiro filter on t in flux form weighted by cell volume (AtomUtils::damp_wiggles_mass): heat-conserving on the stretched grid and the sphere; skin level and land excluded") \
+    X(HYD_DAMP_T_VERT_STRENGTH, "1.0", Result, 'R', "strength of the radial pass of the in-loop t filter (horizontal passes stay 1.0); deep mode: one iteration is 30x longer, so 1/30 gives the shallow per-second damping") \
     X(HYD_DAMP_T_VERT, "1", Result, 'R', "vertical (radial) pass of the in-loop Shapiro filter on t; index-space on the stretched grid, not heat-conserving (HYD_T_ATTRIB, deep mode +0.32 K / 50 iter); 0 = off") \
     X(HYD_KE_SPLIT, "0", Diag, 'D', "print/dump only") \
     X(HYD_THC_IC, "0", Result, 'R', "deep mode only: add the restored ThermoHalineConveyorBelt v/w (u, c discarded), run on its 150 m uniform design grid and mapped by depth; 1 = all depths, 2 = below 200 m only (wind-driven gyres kept above)") \
