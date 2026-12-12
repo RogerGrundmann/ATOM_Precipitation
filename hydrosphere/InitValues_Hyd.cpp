@@ -1261,6 +1261,49 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
     // 3: the user's routines, unchanged
     ThermoHalineConveyorBelt(*this).run(hD, uD, vD, wD, cD);
 
+    // 3b: the change itself, on the design grid (vD, wD now hold dv, dw)
+    for(int i = 0; i < im; i++)
+        for(int j = 0; j < jm; j++)
+            for(int k = 0; k < km; k++){
+                vD.x[i][j][k] -= vB.x[i][j][k];
+                wD.x[i][j][k] -= wB.x[i][j][k];
+            }
+
+    // 3c: HYD_THC_IC_SMOOTH (2026-12-12, user: "they might be a little peaky"). The routines set currents
+    // as index bands with sharp edges. N passes of the land-aware 1-2-1 filter on the CHANGE, all three
+    // axes, on the uniform design grid (so the vertical pass is a plain 150 m smoothing); land neighbours
+    // are no-flux. Each pass removes the 2-cell mode and widens a step by ~1 cell; the effective Gaussian
+    // width is ~sqrt(N/2) cells. Printed before and after: rms, max, and rms(horizontal 2nd diff)/rms.
+    auto peaky = [&](const char* tag){
+        double s2 = 0, l2 = 0, mx = 0; long n = 0;
+        for(int i = 0; i < im; i++)
+            for(int j = 1; j < jm-1; j++)
+                for(int k = 0; k < km; k++){
+                    if(hD.x[i][j][k] != 0.0) continue;
+                    const double a2 = vD.x[i][j][k]*vD.x[i][j][k] + wD.x[i][j][k]*wD.x[i][j][k];
+                    if(a2 == 0.0) continue;
+                    const int kp = (k+1) % km, km1 = (k-1+km) % km;
+                    auto lap = [&](Array& f){ return f.x[i][j+1][k] + f.x[i][j-1][k] + f.x[i][j][kp] + f.x[i][j][km1] - 4.0*f.x[i][j][k]; };
+                    const double lv = lap(vD), lw = lap(wD);
+                    s2 += a2; l2 += lv*lv + lw*lw; mx = std::max(mx, std::sqrt(a2)); n++;
+                }
+        cout << "      OGCM: HYD_THC_IC change on the design grid, " << tag << ": rms " << (n ? std::sqrt(s2/n)*u_0 : 0.0)
+             << " m/s  max " << mx*u_0 << " m/s  grid-scale index rms(lap)/rms " << (s2 > 0 ? std::sqrt(l2/s2) : 0.0)
+             << "  (" << n << " cells)" << endl;
+    };
+    const int thc_smooth = knob::integer(knob::HYD_THC_IC_SMOOTH);
+    if(thc_smooth > 0){
+        peaky("before smoothing");
+        std::vector<std::vector<int>> isurfD(jm, std::vector<int>(km, static_cast<int>(+im)));
+        for(int j = 0; j < jm; j++)
+            for(int k = 0; k < km; k++)
+                for(int i = 0; i < im; i++)
+                    if(hD.x[i][j][k] == 0.0){ isurfD[j][k] = i; break; }   // water is i >= first water level
+        AtomUtils::damp_wiggles(vD, &isurfD, true, true, true, 1.0, thc_smooth);
+        AtomUtils::damp_wiggles(wD, &isurfD, true, true, true, 1.0, thc_smooth);
+        peaky((std::to_string(thc_smooth) + " passes").c_str());
+    }
+
     // 4: add the change, interpolated by depth, to water cells of the model grid
     const double z_ekman = (mode == 2) ? 200.0 : -1.0;
     double sq_up = 0, sq_lo = 0, mx = 0; long n_up = 0, n_lo = 0, n_set = 0;
@@ -1276,8 +1319,8 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
                 const int    d1 = std::min(im - 1, d0 + 1);
                 const double f  = s - d0;
                 const int    i0 = im - 1 - d0, i1 = im - 1 - d1;         // design indices
-                const double dv = (1.0 - f) * (vD.x[i0][j][k] - vB.x[i0][j][k]) + f * (vD.x[i1][j][k] - vB.x[i1][j][k]);
-                const double dw = (1.0 - f) * (wD.x[i0][j][k] - wB.x[i0][j][k]) + f * (wD.x[i1][j][k] - wB.x[i1][j][k]);
+                const double dv = (1.0 - f) * vD.x[i0][j][k] + f * vD.x[i1][j][k];
+                const double dw = (1.0 - f) * wD.x[i0][j][k] + f * wD.x[i1][j][k];
                 if(dv == 0.0 && dw == 0.0) continue;
                 v.x[i][j][k] += dv;  w.x[i][j][k] += dw;
                 const double a2 = dv*dv + dw*dw;

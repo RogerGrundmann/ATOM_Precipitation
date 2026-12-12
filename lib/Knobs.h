@@ -201,6 +201,7 @@ enum Kind { Result, Diag };   // Diag = print, dump or output cadence only; cann
     X(HYD_DAMP_T_VERT, "1", Result, 'R', "vertical (radial) pass of the in-loop Shapiro filter on t; index-space on the stretched grid, not heat-conserving (HYD_T_ATTRIB, deep mode +0.32 K / 50 iter); 0 = off") \
     X(HYD_KE_SPLIT, "0", Diag, 'D', "print/dump only") \
     X(HYD_THC_IC, "0", Result, 'R', "deep mode only: add the restored ThermoHalineConveyorBelt v/w (u, c discarded), run on its 150 m uniform design grid and mapped by depth; 1 = all depths, 2 = below 200 m only (wind-driven gyres kept above)") \
+    X(HYD_THC_IC_SMOOTH, "0", Result, 'R', "passes of a land-aware 1-2-1 filter (all three axes) applied to the HYD_THC_IC v/w change on its uniform design grid before the depth mapping; 0 = unsmoothed") \
     X(HYD_T_ATTRIB, "0", Diag, 'D', "print-only: cumulative volume-mean ocean T change charged to each loop stage (2026-12-12, deep-mode warming)") \
     X(HYD_METRIC_RADIUS, "6370.0", Result, 'F', "default 6370 km since 09-30 (user); profile stays bottom-intensified (structural, OCN-PROF)") \
     X(HYD_METRIC_SIN_FLOOR, "0.26", Result, 'P', "0.26 since 09-28, was 0.4 (ro_osf26/40: 75-90 KE -7.5 %, equatorward null; matches the atmosphere)") \
