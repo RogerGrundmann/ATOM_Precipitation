@@ -1267,7 +1267,63 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
         for(int i = 0; i < im; i++) for(int j = 0; j < jm; j++) for(int k = 0; k < km; k++) cD.x[i][j][k] = 0.0;
 
     // 3: the user's routines, unchanged
-    ThermoHalineConveyorBelt(*this).run(hD, uD, vD, wD, cD);
+    // HYD_THC_IC_DEEP_BOTTOM (2026-12-13, THC-DEEP-PLACE): IC_DeepWater writes design levels i_bottom = 0 .. i_deep =
+    // im/4, i.e. 6000-4500 m ABSOLUTE, so wherever the seafloor is shallower than 4500 m (the Mid-Atlantic Ridge box
+    // 40-58N 38-26W, 1470-4380 m) it finds only land and the bottom branch never enters the model. With the knob the
+    // other routines run as before, then IC_DeepWater runs alone on a copy of the design grid in which every column is
+    // shifted DOWN by its own first water level f: shifted level i = design level i + f, so the routine's i_bottom is
+    // the local seafloor and its 0..1 profile spans the 1500 m above it. It runs LAST in run() and only ASSIGNS, so
+    // seeding the shifted copy with the state after the other routines keeps its overwrite semantics. Columns whose
+    // seafloor leaves no room for the whole layer below the skin level (f + i_deep > im-2, i.e. shallower than ~1650 m
+    // at im = 41) get no deep water; IC_DeepWater found none there before either.
+    // In columns at least 6000 m deep f = 0 and the result is the shipped one.
+    const bool deep_bottom = knob::on(knob::HYD_THC_IC_DEEP_BOTTOM);
+    {
+        ThermoHalineConveyorBelt thc(*this);
+        thc.skip_deep_water = deep_bottom;
+        thc.run(hD, uD, vD, wD, cD);
+        if(deep_bottom){
+            const int layer = thc.i_deep - thc.i_bottom;
+            std::vector<std::vector<int>> fD(jm, std::vector<int>(km, -1));   // shift, -1 = no deep water
+            long n_col = 0, n_shift = 0, n_skip = 0;
+            for(int j = 0; j < jm; j++)
+                for(int k = 0; k < km; k++){
+                    int f = -1;
+                    for(int i = 0; i < im; i++) if(hD.x[i][j][k] == 0.0){ f = i; break; }
+                    if(f < 0) continue;                                      // land column
+                    n_col++;
+                    if(f + layer > im - 2){ n_skip++; continue; }            // seafloor shallower than the layer
+                    fD[j][k] = f; if(f > 0) n_shift++;
+                }
+            Array hS(im, jm, km, 1.0), uS(im, jm, km, 0.0), vS(im, jm, km, 0.0), wS(im, jm, km, 0.0), cS(im, jm, km, 0.0);
+            for(int j = 0; j < jm; j++)
+                for(int k = 0; k < km; k++){
+                    const int f = fD[j][k];
+                    if(f < 0) continue;
+                    for(int i = 0; i + f < im; i++){
+                        hS.x[i][j][k] = hD.x[i+f][j][k];
+                        uS.x[i][j][k] = uD.x[i+f][j][k]; vS.x[i][j][k] = vD.x[i+f][j][k];
+                        wS.x[i][j][k] = wD.x[i+f][j][k]; cS.x[i][j][k] = cD.x[i+f][j][k];
+                    }
+                }
+            thc.IC_DeepWater(hS, uS, vS, wS, cS);
+            long n_set = 0;
+            for(int j = 0; j < jm; j++)
+                for(int k = 0; k < km; k++){
+                    const int f = fD[j][k];
+                    if(f < 0) continue;
+                    for(int i = 0; i + f < im; i++){
+                        if(hS.x[i][j][k] != 0.0) continue;
+                        if(vD.x[i+f][j][k] != vS.x[i][j][k] || wD.x[i+f][j][k] != wS.x[i][j][k]) n_set++;
+                        uD.x[i+f][j][k] = uS.x[i][j][k]; vD.x[i+f][j][k] = vS.x[i][j][k];
+                        wD.x[i+f][j][k] = wS.x[i][j][k]; cD.x[i+f][j][k] = cS.x[i][j][k];
+                    }
+                }
+            cout << "      OGCM: HYD_THC_IC_DEEP_BOTTOM  IC_DeepWater relative to the local seafloor (" << layer * dz_d
+                 << " m layer): " << n_col << " water columns, " << n_shift << " shifted, " << n_skip
+                 << " too shallow (no deep water), " << n_set << " design cells changed" << endl;
+        }
+    }
 
     // 3b: the change itself, on the design grid (vD, wD now hold dv, dw)
     for(int i = 0; i < im; i++)

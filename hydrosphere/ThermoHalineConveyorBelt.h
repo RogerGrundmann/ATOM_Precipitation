@@ -58,6 +58,7 @@ public:
     double ca       = 0.0;
     double ca_max   = 1.0;
     double d_i_half;
+    bool   skip_deep_water = false;   // HYD_THC_IC_DEEP_BOTTOM: the caller runs IC_DeepWater itself on a seafloor-shifted grid
 
     // working state — written and read within each method call
     int    k_grad = 0, k_a = 0, k_b = 0, k_water = 0, k_sequel = 0, flip = 0;
@@ -92,7 +93,7 @@ public:
         IC_Nord_Polar_Meer      (h, u, v, w);
         IC_South_Polar_Sea      (h, u, v, w, c);
         IC_EquatorialCurrents   (h, u, v, w);
-        IC_DeepWater            (h, u, v, w, c);
+        if (!skip_deep_water) IC_DeepWater(h, u, v, w, c);
 
         auto end = std::chrono::high_resolution_clock::now();
         auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin);
