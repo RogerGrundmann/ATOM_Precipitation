@@ -21,7 +21,9 @@
  *   2 = also the skin im-1: where the re-pinned surface water is denser than level im-2, the two are
  *       mixed with the skin weighted like im-2 and the skin left unchanged (it is re-pinned anyway).
  *       This is how surface-forced dense water enters the column; it is a source of heat and salt
- *       from the prescribed forcing, exactly like the pin itself, and does NOT conserve.
+ *       from the prescribed forcing, exactly like the pin itself, and does NOT conserve. Unlimited, it is
+ *       ~1e4 too fast (ca_m2: whole ocean -0.33 K in 300 deep iterations = 750 s); HYD_CONV_ADJ_QMAX caps
+ *       the entry at a surface heat flux of Q W/m2.
  *
  * Reads/writes t and c only, called after the SST pin and before storeIntermediateData3D.
  */
@@ -51,15 +53,21 @@ inline double rho_gill(double t_C, double S, double z_km){
 // interface depth, the two are merged (dz-weighted) and the merged segment is re-checked against the one above.
 // Every interface of the result is stable. Prints a census when `report`. `max_passes` caps the merges per column
 // (a guard; a column has at most im-2 merges).
-inline void run(cHydrosphereModel& m, int mode, int max_passes, bool report){
+inline void run(cHydrosphereModel& m, int mode, int max_passes, bool report, double q_max = 0.0){
     const int im = m.im, jm = m.jm, km = m.km;
     if(im > 65){ std::cout << "      OGCM: HYD_CONV_ADJ skipped: im = " << im << " exceeds the 64-level segment stack" << std::endl; return; }
     constexpr double eps = 1.0e-6;                                       // [kg/m3]
     auto depth = [&](int i){ return (m.rad.z[im-1] - m.rad.z[i]) * m.L_hyd; };
     auto dzw   = [&](int i){ return (m.rad.z[i+1] - m.rad.z[i]) * m.L_hyd; };
     auto tC    = [&](double t){ return t * m.t_0 - m.t_0; };
-    long n_col = 0, n_mix = 0, n_skin = 0, n_cap = 0; int deepest = 0;
-    #pragma omp parallel for collapse(2) schedule(dynamic, 8) reduction(+:n_col,n_mix,n_skin,n_cap) reduction(max:deepest)
+    // HYD_CONV_ADJ_QMAX (mode 2): the skin's entry into im-2 may change it by at most dT = Q dt_s / (rho cp dz) per
+    // iteration, i.e. a surface heat flux of at most Q W/m2; salinity moves by the same fraction (same water). 0 = the
+    // unlimited equal-weight mixing.
+    const double dt_s = m.dt * m.L_hyd / m.u_0;                         // one iteration [s]
+    constexpr double cp_sw = 3990.0;                                     // seawater heat capacity [J/(kg K)]
+    const double dT_lim = q_max > 0.0 ? q_max * dt_s / (m.r_0_water * cp_sw * dzw(im-2)) : 0.0;   // [K]
+    long n_col = 0, n_mix = 0, n_skin = 0, n_cap = 0, n_qlim = 0; int deepest = 0; double q_sum = 0.0;
+    #pragma omp parallel for collapse(2) schedule(dynamic, 8) reduction(+:n_col,n_mix,n_skin,n_cap,n_qlim,q_sum) reduction(max:deepest)
     for(int j = 0; j < jm; j++)
         for(int k = 0; k < km; k++){
             if(!is_water(m.h, im-1, j, k)) continue;
@@ -72,8 +80,17 @@ inline void run(cHydrosphereModel& m, int mode, int max_passes, bool report){
                 const double z = 0.5 * (depth(i) + depth(i-1)) / 1000.0;
                 if(rho_gill(tC(m.t.x[i][j][k]), m.c.x[i][j][k] * m.c_35, z)
                    > rho_gill(tC(m.t.x[i-1][j][k]), m.c.x[i-1][j][k] * m.c_35, z) + eps){
-                    m.t.x[i-1][j][k] = 0.5 * (m.t.x[i-1][j][k] + m.t.x[i][j][k]);
-                    m.c.x[i-1][j][k] = 0.5 * (m.c.x[i-1][j][k] + m.c.x[i][j][k]);
+                    double frac = 0.5;
+                    const double dT_K = std::fabs(m.t.x[i][j][k] - m.t.x[i-1][j][k]) * m.t_0;
+                    if(q_max > 0.0 && frac * dT_K > dT_lim){ frac = dT_lim / dT_K; n_qlim++; }
+                    q_sum += frac * dT_K * m.r_0_water * cp_sw * dzw(im-2) / dt_s;   // |heat flux| [W/m2]
+                    if(q_max > 0.0){
+                        m.t.x[i-1][j][k] += frac * (m.t.x[i][j][k] - m.t.x[i-1][j][k]);
+                        m.c.x[i-1][j][k] += frac * (m.c.x[i][j][k] - m.c.x[i-1][j][k]);
+                    } else {                                             // unlimited: the 158fadc arithmetic exactly
+                        m.t.x[i-1][j][k] = 0.5 * (m.t.x[i-1][j][k] + m.t.x[i][j][k]);
+                        m.c.x[i-1][j][k] = 0.5 * (m.c.x[i-1][j][k] + m.c.x[i][j][k]);
+                    }
                     n_skin++; touched = true;
                 }
             }
@@ -105,7 +122,10 @@ inline void run(cHydrosphereModel& m, int mode, int max_passes, bool report){
         }
     if(report)
         std::cout << "      OGCM: HYD_CONV_ADJ=" << mode << "  columns adjusted " << n_col << ", segment merges " << n_mix
-                  << (mode == 2 ? ", skin entries " + std::to_string(n_skin) : std::string())
+                  << (mode == 2 ? ", skin entries " + std::to_string(n_skin) + " (mean |flux| "
+                                  + std::to_string(n_skin ? q_sum / n_skin : 0.0) + " W/m2"
+                                  + (q_max > 0.0 ? ", " + std::to_string(n_qlim) + " limited to " + std::to_string(q_max) + " W/m2" : std::string())
+                                  + ")" : std::string())
                   << ", thickest mixed segment " << deepest << " levels, columns at the merge cap " << n_cap << std::endl;
 }
 

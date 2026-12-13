@@ -1273,7 +1273,8 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         static const int conv_adj = knob::integer(knob::HYD_CONV_ADJ);
         static const int conv_adj_passes = knob::integer(knob::HYD_CONV_ADJ_PASSES);
         if(conv_adj > 0){
-            HydConvAdjust::run(*this, conv_adj, conv_adj_passes, iter_n % checkpoint == 0);
+            static const double conv_adj_qmax = knob::real(knob::HYD_CONV_ADJ_QMAX);
+            HydConvAdjust::run(*this, conv_adj, conv_adj_passes, iter_n % checkpoint == 0, conv_adj_qmax);
             ta_mark(8);
         }
         UtilsHyd(*this).storeIntermediateData3D(1.0);
