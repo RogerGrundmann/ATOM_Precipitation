@@ -364,7 +364,15 @@ void cHydrosphereModel::RunTimeSlice(int Ma){
 
     // HYD_THC_IC (2026-12-12, default 0 = off): the user's conveyor-belt currents, restored from
     // 06e80fb^ with v/w only and depth-based levels; see applyThermohalineIC (InitValues_Hyd.cpp).
-    if(const int thc = knob::integer(knob::HYD_THC_IC); thc != 0){
+    // 2026-12-13 (user): PRESENT DAY ONLY. The routines place every current by hard-coded grid indices of today's
+    // geography (k 322-332 = Mid-Atlantic 38-28W, the Brazil, Peru and Kuroshio boxes, ...); on another time slice's
+    // continents they would land on unrelated water or on land. Skipped, with a warning, for Ma != 0. The HYD_THC_BT
+    // mask is file-scope, so it is cleared here for every slice: a 0 Ma mask must not act on a later slice.
+    thcbt_mask.clear();
+    if(const int thc = knob::integer(knob::HYD_THC_IC); thc != 0 && Ma != 0)
+        cout << "      OGCM: WARNING: HYD_THC_IC=" << thc << " ignored at " << Ma
+             << " Ma: the conveyor-belt routines are written for present-day geography (0 Ma only)" << endl;
+    else if(thc != 0){
         if(ocean_depth_mode == "deep"){
             const bool bt = knob::on(knob::HYD_THC_BT);
             if(bt) thcbt_colmeans(*this, thcbt_v0, thcbt_w0);
