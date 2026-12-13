@@ -160,6 +160,17 @@ deep momentum outlet at the 200 m truncation, structural. **Set all four back to
 each way**, control 12 of 17 differ. The ocean sections below that say "`HYD_METRIC_RADIUS` stays 0" are the record
 of the state before this flip.
 
+## ⭐ THE OCEAN'S FILTERS SEE THE SEAFLOOR SINCE 2026-12-13 (`HYD_BATHY_FILTER_FIX` default 1, at the user's instruction)
+
+`i_bathymetry` is the topmost ROCK cell (`init_bathymetry` marks land inclusive), but `damp_wiggles` and
+`polar_zonal_filter` read their index as the first FLUID cell, so 15 ocean filter calls smoothed the rock under every
+column into the water: seafloor salinity 34.7 -> ~27 psu at setup, bottom water pulled toward the rock's 0 C every
+iteration, velocities toward 0. **Shallow pair, 1000 from scratch (`run_sb.sh`): shelf-bottom salinity 32.6 -> 34.7 psu
+(< 33 psu 56.7 -> 13.1 %), bottom T 5.1 -> 5.9 C, grid noise 0.515 -> 0.468, radial u -17 %, KE drift 1.59 -> 1.45 %,
+upper profile within 3 %.** Deep (`ca_bf`, 300): seafloor 28.6 -> 35.1 psu, statically unstable interfaces 30.5 -> 19.9 %.
+-O0 byte check both directions (`run_vbf.sh`): 26/26 shallow each way, 19/19 deep, control 22 differ.
+`HYD_BATHY_FILTER_FIX=0` restores the old branch. **Every ocean run before this date carries the artefact.**
+
 ## The ported A/B knobs, and what each MEASURED here
 
 All but `ATM_V_MASSBAL` default to what this tree has always done, and all are verified
