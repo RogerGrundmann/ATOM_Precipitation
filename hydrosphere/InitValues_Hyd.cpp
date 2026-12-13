@@ -1306,7 +1306,41 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
                         wS.x[i][j][k] = wD.x[i+f][j][k]; cS.x[i][j][k] = cD.x[i+f][j][k];
                     }
                 }
+            Array vS0(vS), wS0(wS);
             thc.IC_DeepWater(hS, uS, vS, wS, cS);
+            // HYD_THC_IC_DEEP_RETURN (2026-12-13, user: "give the deep branch a return flow"). IC_DeepWater's
+            // branch only flows one way (e.g. south at 40-58N), so each column carries a net transport and the
+            // projection removes it (HYD_KE_ATTRIB_BOX: -2 to -3 cm/s of a 2.3 cm/s branch). Return that transport
+            // in the same column, opposite and uniform over the water from the top of the deep layer to the surface
+            // (to 200 m in mode 2, whose upper 200 m is discarded below; the design skin im-1 never), so the change
+            // integrates to zero per column: an overturning, whose vertical branch the projection supplies.
+            if(knob::on(knob::HYD_THC_IC_DEEP_RETURN)){
+                long n_ret = 0, n_noroom = 0, n_rc = 0; double t2 = 0, r2 = 0;
+                for(int j = 0; j < jm; j++)
+                    for(int k = 0; k < km; k++){
+                        const int f = fD[j][k];
+                        if(f < 0) continue;
+                        double tv = 0, tw = 0;                                   // design levels are uniform: sum = integral / dz
+                        for(int i = 0; i + f < im; i++){
+                            if(hS.x[i][j][k] != 0.0) continue;
+                            tv += vS.x[i][j][k] - vS0.x[i][j][k];  tw += wS.x[i][j][k] - wS0.x[i][j][k];
+                        }
+                        if(tv == 0.0 && tw == 0.0) continue;
+                        std::vector<int> up;
+                        for(int i = layer + 1; i + f < im - 1; i++){
+                            if(hS.x[i][j][k] != 0.0) continue;
+                            if(mode == 2 && z_des(i + f) <= 200.0) continue;
+                            up.push_back(i);
+                        }
+                        if(up.empty()){ n_noroom++; continue; }
+                        const double rv = tv / up.size(), rw = tw / up.size();
+                        for(int i : up){ vS.x[i][j][k] -= rv; wS.x[i][j][k] -= rw; }
+                        n_ret++; t2 += tv*tv + tw*tw; r2 += (rv*rv + rw*rw) * up.size(); n_rc += up.size();
+                    }
+                cout << "      OGCM: HYD_THC_IC_DEEP_RETURN  deep-branch transport returned in " << n_ret << " columns (" << n_noroom
+                     << " without room above the layer, left open); rms column transport " << (n_ret ? std::sqrt(t2/n_ret) * u_0 * dz_d : 0.0)
+                     << " m2/s, rms return speed " << (n_rc ? std::sqrt(r2/n_rc) * u_0 * 100.0 : 0.0) << " cm/s over " << n_rc << " design cells" << endl;
+            }
             long n_set = 0;
             for(int j = 0; j < jm; j++)
                 for(int k = 0; k < km; k++){

@@ -1,21 +1,28 @@
 #!/bin/bash
-# 2026-10-02: ATM_MC_DEPTH_RAMP (default 0) -- -O0 byte check, 1 thread, nm 20 from scratch.
-# old = cli/wbo_atm (14dca2a), new = cli/dro_atm (+ the knob).
-#   A  new clean == old clean;  B  new MC_knobs=0 == old clean;  C  CONTROL new MC_knobs=1 != old clean
-set -u; cd "$(dirname "$0")"; rm -f VDR_DONE
-. ./verify_lib.sh
-for t in a b c d; do mkdir output_vdr_$t || { touch VDR_DONE; exit 1; }
-  sed "s#output_vconv_new/#output_vdr_$t/#" config_vconv_new.xml > config_vdr_$t.xml; done
-arm vdr_a ../cli/dro_atm config_vdr_a.xml
-arm vdr_b ../cli/dro_atm config_vdr_b.xml ATM_MC_DEPTH_RAMP=0
-arm vdr_c ../cli/wbo_atm  config_vdr_c.xml
-arm vdr_d ../cli/dro_atm config_vdr_d.xml ATM_MC_DEPTH_RAMP=1
+# 2026-12-13 byte check for HYD_THC_IC_DEEP_RETURN. -O0 both sides: cli/vpf_new_hyd = 2e90c0a + HYD_KE_ATTRIB_BOX
+# + HYD_POLAR_FILTER_LAT (working tree before this switch), cli/vdr_new_hyd = working tree. 1 thread.
+#   dr_old / dr_new      shallow default, nm 20 from scratch                                 -> identical
+#   drd_old / drd_new    deep THC_IC=1 SMOOTH=8 DEEP_BOTTOM=1 THC_BT=1, nm 2, switch unset    -> identical
+#   drd_0                explicit HYD_THC_IC_DEEP_RETURN=0                                     -> identical
+#   drd_1                HYD_THC_IC_DEEP_RETURN=1                                              -> must differ (control)
+set -u; cd "$(dirname "$0")"; source verify_lib.sh
+for t in dr_old dr_new; do
+  mkdir output_$t || exit 1; cp output_twctl/0Ma_smooth_Transfer_Atm_600.vwtp output_$t/
+  sed "s#output_vta_old/#output_$t/#" config_vta_old.xml > config_$t.xml
+done
+for t in drd_old drd_new drd_0 drd_1; do
+  mkdir output_$t || exit 1; cp output_twctl/0Ma_smooth_Transfer_Atm_600.vwtp output_$t/
+  sed "s#output_thc_smoke/#output_$t/#" config_thc_smoke.xml > config_$t.xml
+done
+D="HYD_THC_IC=1 HYD_THC_IC_SMOOTH=8 HYD_A_H_BIHARM=3.3e17 HYD_THC_IC_DEEP_BOTTOM=1 HYD_THC_BT=1"
+arm dr_old  ../cli/vpf_new_hyd config_dr_old.xml
+arm dr_new  ../cli/vdr_new_hyd config_dr_new.xml
+arm drd_old ../cli/vpf_new_hyd config_drd_old.xml $D
+arm drd_new ../cli/vdr_new_hyd config_drd_new.xml $D
+arm drd_0   ../cli/vdr_new_hyd config_drd_0.xml   $D HYD_THC_IC_DEEP_RETURN=0
+arm drd_1   ../cli/vdr_new_hyd config_drd_1.xml   $D HYD_THC_IC_DEEP_RETURN=1
 wait_arms
-for t in a b c d; do sed -i 's#output_vdr_[a-d]/#OUT/#' output_vdr_$t/RUN_CONFIG.txt; done
-cmp_dirs vdr_a vdr_c "A  new clean == old clean"
-cmp_dirs vdr_b vdr_c "B  new MC_knobs=0 == old clean"
-for t in a b; do diff <(sed -E "s/  MC_DEPTH_RAMP=[^ ]*//g" output_vdr_$t/RUN_CONFIG.txt | tr '\n' ' ' | sed 's/ *AGCM: \[RUN CONFIG\] knobs: */ /g' | tr -s ' ') \
-                  <(tr '\n' ' ' < output_vdr_c/RUN_CONFIG.txt | sed 's/ *AGCM: \[RUN CONFIG\] knobs: */ /g' | tr -s ' ') >/dev/null \
-  && echo "$t: RUN_CONFIG differs only by the banner token" || echo "$t: RUN_CONFIG differs BEYOND the banner token"; done
-want_differ vdr_d vdr_c "C  CONTROL new MC_knobs=1 vs old clean -- MUST differ"
-touch VDR_DONE
+cmp_dirs    dr_old  dr_new  "shallow default, old vs new"
+cmp_dirs    drd_old drd_new "deep, switch unset: old vs new"
+cmp_dirs    drd_old drd_0   "explicit HYD_THC_IC_DEEP_RETURN=0"
+want_differ drd_new drd_1   "control: HYD_THC_IC_DEEP_RETURN=1 fires"

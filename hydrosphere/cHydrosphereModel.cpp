@@ -902,9 +902,37 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
     const char* ka_name[] = {"RK4", "project_velocity", "barotropic mode split", "damp_baroclinic_deviation",
                              "Thermo + turbulence", "valueLimitation", "BC + wall BC", "polar filter", "rest (t filter, pin, store)"};
     constexpr int ka_n = 9;
-    double ka_cum[ka_n][4] = {};
-    double ka_prev[4] = {0, 0, 0, 0}, ka_start[4] = {0, 0, 0, 0};
-    auto ka_means = [&](double out[4]){
+    double ka_cum[ka_n][5] = {};
+    double ka_prev[5] = {0, 0, 0, 0, 0}, ka_start[5] = {0, 0, 0, 0, 0};
+    // HYD_KE_ATTRIB_BOX (2026-12-13, print-only): a fifth column, the mean meridional current (south +, cm/s) in a
+    // box of rows j0..j1, columns k0..k1, water cells within h m above the local seafloor (first water level of
+    // the column), unweighted. Charged to each stage like the KE bands; printed as an absolute change in cm/s.
+    int kb_j0 = 0, kb_j1 = -1, kb_k0 = 0, kb_k1 = -1; double kb_h = 0.0;
+    if(ke_attrib){
+        const std::string bx = knob::text(knob::HYD_KE_ATTRIB_BOX);
+        if(!bx.empty() && std::sscanf(bx.c_str(), "%d,%d,%d,%d,%lf", &kb_j0, &kb_j1, &kb_k0, &kb_k1, &kb_h) != 5){
+            cout << "      OGCM: HYD_KE_ATTRIB_BOX=\"" << bx << "\" not of the form j0,j1,k0,k1,h -- ignored" << endl;
+            kb_j1 = -1;
+        }
+    }
+    const bool kb_on = ke_attrib && kb_j1 >= kb_j0 && kb_k1 >= kb_k0;
+    auto kb_mean = [&](){
+        double s = 0; long n = 0;
+        for(int j = std::max(0, kb_j0); j <= std::min(jm-1, kb_j1); j++)
+            for(int k = std::max(0, kb_k0); k <= std::min(km-1, kb_k1); k++){
+                int f = -1;
+                for(int i = 0; i < im-1; i++) if(is_water(h, i, j, k)){ f = i; break; }
+                if(f < 0) continue;
+                const double zf = (rad.z[im-1] - rad.z[f]) * L_hyd;
+                for(int i = f; i < im-1; i++){
+                    if(!is_water(h, i, j, k)) continue;
+                    if((rad.z[im-1] - rad.z[i]) * L_hyd < zf - kb_h) break;
+                    s += v.x[i][j][k] * u_0 * 100.0; n++;
+                }
+            }
+        return n ? s / n : 0.0;
+    };
+    auto ka_means = [&](double out[5]){
         double s[4] = {0, 0, 0, 0}, wsum[4] = {0, 0, 0, 0};
         double s0 = 0, s1 = 0, s2 = 0, s3 = 0, w0 = 0, w1 = 0, w2 = 0, w3 = 0;
         #pragma omp parallel for reduction(+:s0,s1,s2,s3,w0,w1,w2,w3) schedule(static)
@@ -926,21 +954,25 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         }
         s[0] = s0; s[1] = s1; s[2] = s2; s[3] = s3; wsum[0] = w0; wsum[1] = w1; wsum[2] = w2; wsum[3] = w3;
         for(int q = 0; q < 4; q++) out[q] = wsum[q] > 0 ? s[q] / wsum[q] : 0.0;
+        out[4] = kb_on ? kb_mean() : 0.0;
     };
     auto ka_mark = [&](int st){
         if(!ke_attrib) return;
-        double now[4]; ka_means(now);
-        for(int q = 0; q < 4; q++){ ka_cum[st][q] += now[q] - ka_prev[q]; ka_prev[q] = now[q]; }
+        double now[5]; ka_means(now);
+        for(int q = 0; q < 5; q++){ ka_cum[st][q] += now[q] - ka_prev[q]; ka_prev[q] = now[q]; }
     };
-    if(ke_attrib){ ka_means(ka_prev); for(int q = 0; q < 4; q++) ka_start[q] = ka_prev[q]; }
+    if(ke_attrib){ ka_means(ka_prev); for(int q = 0; q < 5; q++) ka_start[q] = ka_prev[q]; }
     auto ka_print = [&](){
         if(!ke_attrib) return;
-        double now[4]; ka_means(now);
+        double now[5]; ka_means(now);
         cout << "      OGCM: [KE ATTRIB] iter " << total_iter_count << "  mean KE now [m2/s2]  all / 0-200 m / 200-3000 m / >3000 m: "
              << std::scientific << std::setprecision(4) << now[0] << " / " << now[1] << " / " << now[2] << " / " << now[3]
              << std::defaultfloat << endl;
         cout << "      OGCM: [KE ATTRIB]   cumulative change since the loop start, as a percentage of the start value per band" << endl;
-        double sum[4] = {0, 0, 0, 0};
+        if(kb_on) cout << "      OGCM: [KE ATTRIB] box rows " << kb_j0 << "-" << kb_j1 << ", cols " << kb_k0 << "-" << kb_k1
+                        << ", lowest " << kb_h << " m: mean v (south +) start " << ka_start[4] << " cm/s, now " << now[4]
+                        << " cm/s; last column = cumulative change in cm/s" << endl;
+        double sum[5] = {0, 0, 0, 0, 0};
         for(int st = 0; st <= ka_n; st++){
             const bool net = (st == ka_n);
             cout << "      OGCM: [KE ATTRIB]   " << std::left << std::setw(30) << (net ? "NET (sum)" : ka_name[st]) << std::right
@@ -950,10 +982,15 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
                 if(!net) sum[q] += ka_cum[st][q];
                 cout << std::setw(11) << (ka_start[q] > 0 ? 100.0 * v / ka_start[q] : 0.0) << " %";
             }
+            if(kb_on){
+                const double v = net ? sum[4] : ka_cum[st][4];
+                if(!net) sum[4] += ka_cum[st][4];
+                cout << std::setw(11) << std::setprecision(3) << v << " cm/s";
+            }
             cout << std::defaultfloat << endl;
         }
         cout << "      OGCM: [KE ATTRIB]   unattributed " << std::scientific << std::setprecision(2);
-        for(int q = 0; q < 4; q++) cout << " " << (now[q] - ka_start[q]) - sum[q];
+        for(int q = 0; q < (kb_on ? 5 : 4); q++) cout << " " << (now[q] - ka_start[q]) - sum[q];
         cout << std::defaultfloat << endl;
     };
 
@@ -1102,9 +1139,12 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         // zonal wavelengths in u,v,w with a latitude-dependent pass count, every iteration
         // on the freshly-solved + BC'd field; filtered values flow into un,vn,wn via
         // storeIntermediateData3D below. Same params as the atmosphere (start=30°, gain=3).
-        AtomUtils::polar_zonal_filter(u, the.z, &i_bathymetry, 30.0, 12, 3.0);
-        AtomUtils::polar_zonal_filter(v, the.z, &i_bathymetry, 30.0, 12, 3.0);
-        AtomUtils::polar_zonal_filter(w, the.z, &i_bathymetry, 30.0, 12, 3.0);
+        // HYD_POLAR_FILTER_LAT (2026-12-13, default 30 = shipped): where the filter starts. At 30 deg it applies 1-5
+        // zonal 1-2-1 passes per iteration at 40-58N and removed the seafloor-placed THC branch there (THC-DEEP-PLACE).
+        static const double pzf_lat = knob::real(knob::HYD_POLAR_FILTER_LAT);
+        AtomUtils::polar_zonal_filter(u, the.z, &i_bathymetry, pzf_lat, 12, 3.0);
+        AtomUtils::polar_zonal_filter(v, the.z, &i_bathymetry, pzf_lat, 12, 3.0);
+        AtomUtils::polar_zonal_filter(w, the.z, &i_bathymetry, pzf_lat, 12, 3.0);
 
         record_stage(4);   // stage 4: after the polar zonal filter (final u,v,w)
         ta_mark(4);
