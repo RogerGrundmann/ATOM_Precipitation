@@ -21,6 +21,7 @@ void rollRestart(const std::string& out, const char* model, int Ma, int iter, in
 #include "ThermoHyd.h"
 #include "UtilsHyd.h"
 #include "HydTAttrib.h"
+#include "HydConvAdjust.h"
 #include "TurbulenceHyd.h"
 
 using namespace std;
@@ -30,6 +31,25 @@ using namespace AtomUtils;
 // HYD_THC_BT (2026-12-12): column means (unweighted over water cells, the barotropic split's own definition) taken
 // before and after applyThermohalineIC, file-scope so that sizeof(cHydrosphereModel) does not move.
 namespace {
+    // HYD_BATHY_FILTER_FIX (2026-12-13, default 0 = shipped). init_bathymetry marks levels i_floor..i_top as land
+    // INCLUSIVE and stores i_bathymetry = i_top, the topmost LAND cell (the convention TurbulenceHyd.h:12 states and
+    // the turbulence code follows). AtomUtils::damp_wiggles and polar_zonal_filter read their index as the FIRST
+    // FLUID cell (the atmosphere's i_topography convention), so in the ocean they filtered the rock cell under every
+    // column as water: salinity smoothed once at setup against rock at 0 psu (seafloor cell 34.7 -> ~27 psu), t every
+    // iteration against rock at t = 1.0 (0 C), velocities against rock at 0. With the switch these filters get the
+    // true first water level from h (land columns: im-1, as i_bathymetry has there). Recomputed per time slice.
+    std::vector<std::vector<int>> hyd_first_water;
+    void refresh_first_water(const cHydrosphereModel& m){
+        hyd_first_water.assign(m.jm, std::vector<int>(m.km, m.im - 1));
+        for(int j = 0; j < m.jm; j++)
+            for(int k = 0; k < m.km; k++)
+                for(int i = 0; i < m.im; i++)
+                    if(is_water(m.h, i, j, k)){ hyd_first_water[j][k] = i; break; }
+    }
+    const std::vector<std::vector<int>>* filt_floor(const cHydrosphereModel& m){
+        static const bool fix = knob::on(knob::HYD_BATHY_FILTER_FIX);
+        return fix ? &hyd_first_water : &m.i_bathymetry;
+    }
     std::vector<double> thcbt_v0, thcbt_w0;   // before the conveyor
     std::vector<char>   thcbt_mask;           // columns the conveyor changed
     void thcbt_colmeans(const cHydrosphereModel& m, std::vector<double>& mv, std::vector<double>& mw){
@@ -248,7 +268,8 @@ void cHydrosphereModel::RunTimeSlice(int Ma){
         for (int k = 0; k < km; k++)
             t_surf_fix.y[j][k] = t.x[im-1][j][k];
 
-    AtomUtils::damp_wiggles(t, &i_bathymetry, true, true, true);
+    refresh_first_water(*this);                                         // HYD_BATHY_FILTER_FIX (h is final here)
+    AtomUtils::damp_wiggles(t, filt_floor(*this), true, true, true);
 
     initSalinity();
 
@@ -338,7 +359,7 @@ void cHydrosphereModel::RunTimeSlice(int Ma){
         }
     }
 
-    AtomUtils::damp_wiggles(c, &i_bathymetry, true, true, true);
+    AtomUtils::damp_wiggles(c, filt_floor(*this), true, true, true);
 
     ThermoHyd(*this).SaltWaterDens();
 //    UtilsHyd(*this).valueLimitationHyd();
@@ -395,9 +416,9 @@ void cHydrosphereModel::RunTimeSlice(int Ma){
             for(int k = 0; k < km; k++)
                 u.x[i][j][k] = 0.0;
 
-    AtomUtils::damp_wiggles(u, &i_bathymetry, true, true, true);
-    AtomUtils::damp_wiggles(v, &i_bathymetry, true, true, true);
-    AtomUtils::damp_wiggles(w, &i_bathymetry, true, true, true);
+    AtomUtils::damp_wiggles(u, filt_floor(*this), true, true, true);
+    AtomUtils::damp_wiggles(v, filt_floor(*this), true, true, true);
+    AtomUtils::damp_wiggles(w, filt_floor(*this), true, true, true);
 
     UtilsHyd(*this).valueLimitationHyd();
 
@@ -819,8 +840,8 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
     // the SST pin shows up only through what it does to i = im-2). Reads t, writes nothing.
     static const bool t_attrib = [](){ return knob::on(knob::HYD_T_ATTRIB); }();
     const char* ta_name[] = {"RK4", "heavy (proj+Thermo+turb)", "valueLimitation", "BC + wall BC",
-                             "polar filter", "damp_wiggles(t)", "SST pin", "storeIntermediate"};
-    constexpr int ta_n = 8;
+                             "polar filter", "damp_wiggles(t)", "SST pin", "storeIntermediate", "convective adjustment"};
+    constexpr int ta_n = 9;
     double ta_cum[ta_n][3] = {};          // [stage][all, upper 200 m, below]
     double ta_prev[3] = {0.0, 0.0, 0.0};
     auto ta_means = [&](double out[3]){
@@ -1093,7 +1114,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
             PressureSolverHyd(*this).damp_baroclinic_deviation();
             ka_mark(3);
             record_stage(2);   // stage 2: after the pressure projection + barotropic mode split
-            AtomUtils::damp_wiggles(p_dyn, &i_bathymetry, true, true, true);
+            AtomUtils::damp_wiggles(p_dyn, filt_floor(*this), true, true, true);
 
             ThermoHyd(*this).SaltWaterDens();
 //            UtilsHyd(*this).valueLimitationHyd();
@@ -1103,9 +1124,9 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
 
             if (use_turbulence_model && !inviscid_phase) {
                 TurbulenceHyd(*this).run();
-                AtomUtils::damp_wiggles(tke, &i_bathymetry, true, true, true);
-                AtomUtils::damp_wiggles(dis, &i_bathymetry, true, true, true);
-                AtomUtils::damp_wiggles(nue, &i_bathymetry, true, true, true);
+                AtomUtils::damp_wiggles(tke, filt_floor(*this), true, true, true);
+                AtomUtils::damp_wiggles(dis, filt_floor(*this), true, true, true);
+                AtomUtils::damp_wiggles(nue, filt_floor(*this), true, true, true);
             }
         }  // iter_n % heavy_block_stride == 0
         ta_mark(1);
@@ -1150,9 +1171,9 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         // HYD_POLAR_FILTER_LAT (2026-12-13, default 30 = shipped): where the filter starts. At 30 deg it applies 1-5
         // zonal 1-2-1 passes per iteration at 40-58N and removed the seafloor-placed THC branch there (THC-DEEP-PLACE).
         static const double pzf_lat = knob::real(knob::HYD_POLAR_FILTER_LAT);
-        AtomUtils::polar_zonal_filter(u, the.z, &i_bathymetry, pzf_lat, 12, 3.0);
-        AtomUtils::polar_zonal_filter(v, the.z, &i_bathymetry, pzf_lat, 12, 3.0);
-        AtomUtils::polar_zonal_filter(w, the.z, &i_bathymetry, pzf_lat, 12, 3.0);
+        AtomUtils::polar_zonal_filter(u, the.z, filt_floor(*this), pzf_lat, 12, 3.0);
+        AtomUtils::polar_zonal_filter(v, the.z, filt_floor(*this), pzf_lat, 12, 3.0);
+        AtomUtils::polar_zonal_filter(w, the.z, filt_floor(*this), pzf_lat, 12, 3.0);
 
         record_stage(4);   // stage 4: after the polar zonal filter (final u,v,w)
         ta_mark(4);
@@ -1198,13 +1219,13 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         static const double t_vert_s = knob::real(knob::HYD_DAMP_T_VERT_STRENGTH);
         if(t_vert_s == 1.0){
             if(damp_t_mass) AtomUtils::damp_wiggles_mass(t, t_mass, damp_t_vert, true, true);
-            else            AtomUtils::damp_wiggles(t, &i_bathymetry, damp_t_vert, true, true);
+            else            AtomUtils::damp_wiggles(t, filt_floor(*this), damp_t_vert, true, true);
         } else {
             if(damp_t_mass) AtomUtils::damp_wiggles_mass(t, t_mass, false, true, true);
-            else            AtomUtils::damp_wiggles(t, &i_bathymetry, false, true, true);
+            else            AtomUtils::damp_wiggles(t, filt_floor(*this), false, true, true);
             if(damp_t_vert && t_vert_s > 0.0){
                 if(damp_t_mass) AtomUtils::damp_wiggles_mass(t, t_mass, true, false, false, t_vert_s);
-                else            AtomUtils::damp_wiggles(t, &i_bathymetry, true, false, false, t_vert_s);
+                else            AtomUtils::damp_wiggles(t, filt_floor(*this), true, false, false, t_vert_s);
             }
         }
         ta_mark(5);
@@ -1247,6 +1268,14 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
 //        UtilsHyd(*this).findResiduumHyd();
 
         ta_mark(6);
+        // HYD_CONV_ADJ (2026-12-13, default 0 = off): mix statically unstable neighbours in t and c, after the pin so
+        // the top of every column is this iteration's surface forcing. See HydConvAdjust.h.
+        static const int conv_adj = knob::integer(knob::HYD_CONV_ADJ);
+        static const int conv_adj_passes = knob::integer(knob::HYD_CONV_ADJ_PASSES);
+        if(conv_adj > 0){
+            HydConvAdjust::run(*this, conv_adj, conv_adj_passes, iter_n % checkpoint == 0);
+            ta_mark(8);
+        }
         UtilsHyd(*this).storeIntermediateData3D(1.0);
         ta_mark(7);
         ka_mark(8);

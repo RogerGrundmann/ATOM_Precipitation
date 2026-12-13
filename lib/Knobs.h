@@ -196,6 +196,9 @@ enum Kind { Result, Diag };   // Diag = print, dump or output cadence only; cann
     X(HYD_BAROCLINIC_PGF, "0.0", Result, 'R', "pair with PHYDRO_SALT; HYDRO_SPLIT may supersede") \
     X(HYD_BC_DRAG, "0.0", Result, 'R', "numerical, not physical") \
     X(HYD_BUOY_CONSISTENT, "0.0", Result, 'R', "radial runaway; HYDRO_SPLIT") \
+    X(HYD_BATHY_FILTER_FIX, "0", Result, 'R', "the ocean's damp_wiggles / polar_zonal_filter calls get the true first water level instead of i_bathymetry, which is the topmost ROCK cell (init_bathymetry: land inclusive of i_top); shipped, the rock under every column is filtered as water -- seafloor salinity 34.7 -> ~27 psu at setup, t pulled toward 0 C every iteration") \
+    X(HYD_CONV_ADJ, "0", Result, 'R', "ocean convective adjustment (HydConvAdjust.h): statically unstable neighbours (Gill density at their interface depth) are mixed in t and c, dz-weighted; 1 = prognostic levels only (heat/salt conserving), 2 = also lets the pinned surface water enter level im-2 where it is denser (a source from the forcing, like the pin); 0 = off") \
+    X(HYD_CONV_ADJ_PASSES, "64", Result, 'P', "sub-parameter of HYD_CONV_ADJ: maximum segment merges per column and iteration (a guard; a column needs at most im-2)") \
     X(HYD_DAMP_T_MASS, "0", Result, 'R', "in-loop Shapiro filter on t in flux form weighted by cell volume (AtomUtils::damp_wiggles_mass): heat-conserving on the stretched grid and the sphere; skin level and land excluded") \
     X(HYD_DAMP_T_VERT_STRENGTH, "1.0", Result, 'R', "strength of the radial pass of the in-loop t filter (horizontal passes stay 1.0); deep mode: one iteration is 30x longer, so 1/30 gives the shallow per-second damping") \
     X(HYD_DAMP_T_VERT, "1", Result, 'R', "vertical (radial) pass of the in-loop Shapiro filter on t; index-space on the stretched grid, not heat-conserving (HYD_T_ATTRIB, deep mode +0.32 K / 50 iter); 0 = off") \
