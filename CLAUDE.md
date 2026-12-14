@@ -160,6 +160,13 @@ deep momentum outlet at the 200 m truncation, structural. **Set all four back to
 each way**, control 12 of 17 differ. The ocean sections below that say "`HYD_METRIC_RADIUS` stays 0" are the record
 of the state before this flip.
 
+## ⭐ THE OCEAN MIXES STATIC INSTABILITY AND FILTERS T HEAT-CONSERVING SINCE 2026-12-14 (`0cb07d3`, at the user's instruction)
+
+`HYD_CONV_ADJ` and `HYD_DAMP_T_MASS` default 0 -> **1**, together. Shallow pair with wind, 1000 from scratch: the
+adjustment moves the mean temperature **+0.005 K** through the heat-conserving filter (through the old volume-blind one
+it was -0.44 K, and that filter alone cooled the ocean 0.5 K over 1000 iterations); KE identical. -O0 byte check both
+directions 26/26 shallow, 19/19 deep (`run_vfl.sh`). Set either to 0 to restore.
+
 ## ⭐ THE OCEAN'S FILTERS SEE THE SEAFLOOR SINCE 2026-12-13 (`HYD_BATHY_FILTER_FIX` default 1, at the user's instruction)
 
 `i_bathymetry` is the topmost ROCK cell (`init_bathymetry` marks land inclusive), but `damp_wiggles` and
