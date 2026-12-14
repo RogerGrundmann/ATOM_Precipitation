@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Conveyor belt initial condition in 3D</title>
+<meta name="claude:search" content="An interactive 3D globe of an ocean model's new conveyor-belt initial condition: arrows for the equatorial currents, western boundary currents, deep and bottom water, the Antarctic Circumpolar Current, the Arctic and the Indonesian Throughflow at six depths. Drag the globe, pick a depth, and switch between the prescribed field and what survives the model's initial pressure projection. Also called an ocean current atlas or thermohaline circulation viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#061a2c;--deep:#04121f;--ink:#e8f1f6;--mute:#9fb6c6;--line:#1d3a52;--acc:#ff8a5c;--sea:#7fd3e6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:28px;margin-bottom:10px}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px}
+header p{color:var(--mute);max-width:70ch;margin:10px 0 0}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start;margin-top:18px}
+@media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr)}}
+#c{width:100%;aspect-ratio:1/1;max-height:78vh;display:block;cursor:grab;touch-action:none;background:var(--deep);border-radius:4px}
+#c:active{cursor:grabbing}
+.panel{display:flex;flex-direction:column;gap:14px}
+.grp b{display:block;font-size:13px;color:var(--mute);font-weight:600;margin-bottom:6px}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:15px;color:var(--ink);background:#0d2a42;border:1px solid var(--line);border-radius:4px;min-height:44px;padding:0 12px;cursor:pointer}
+button[aria-pressed=true]{background:var(--sea);color:#04121f;border-color:var(--sea);font-weight:600}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.key{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+.key i{flex:1;height:10px;border-radius:2px;background:linear-gradient(90deg,#3d7fb0,#7fd3e6,#f5e663,#ff8a5c,#ff3d5f)}
+#rd{font-size:14px;color:var(--mute);margin:0}
+#pick{font-size:14px;margin:0;min-height:3em}
+.bars{display:grid;gap:10px;margin-top:6px}
+.bar{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4.5em;gap:12px;align-items:center;font-size:15px}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,1fr) 4.5em}.bar .tr{grid-column:1/-1;grid-row:2}}
+.tr{position:relative;height:22px;background:#0d2a42;border-radius:2px}
+.tr span{position:absolute;inset:0 auto 0 0;border-radius:2px}
+.tr .p{background:#2d5d82}.tr .q{background:var(--sea)}
+.bar em{font-style:normal;color:var(--acc);font-weight:600;text-align:end}
+.bar small{display:block;color:var(--mute);font-size:13px}
+section{border-top:1px solid var(--line);margin-top:28px;padding-top:22px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px}
+ul{margin:0;padding-left:1.1em}li{margin:4px 0}
+.note{color:var(--mute);font-size:14px}
+table{border-collapse:collapse;font-size:15px;min-width:100%}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:end;white-space:nowrap}th:first-child,td:first-child{text-align:start;white-space:normal}th{font-weight:600;color:var(--mute);font-size:13px;vertical-align:bottom}td small{color:var(--mute);font-size:13px;margin-inline-start:4px}.on{background:#0d2a42}td.on{color:var(--sea);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>The initial projection keeps 41–71 % of every prescribed current</h1>
+<p>The deep ocean's conveyor-belt initial condition (<code>HYD_THC_IC=1</code>), rebuilt from observed transports on the model's own levels. Drag the globe, pick a depth, and compare the prescribed field with the state two iterations later, after the pressure projection has removed what the model cannot hold.</p>
+</header>
+
+<div class="stage">
+  <canvas id="c" aria-label="Globe of ocean currents"></canvas>
+  <div class="panel">
+    <div class="grp"><b>State</b><div class="btns" id="st"></div></div>
+    <div class="grp"><b>Depth</b><div class="btns" id="dp"></div></div>
+    <div class="grp"><b>View</b><div class="btns" id="vw"></div></div>
+    <div class="grp"><b>Names</b><div class="btns"><button id="nm" aria-pressed="true">Show current names</button></div></div>
+    <div class="key"><span>0</span><i></i><span id="kmax">60 cm/s</span></div>
+    <p id="rd">Loading the field…</p>
+    <p id="pick">Click a point on the globe to read its speed.</p>
+  </div>
+</div>
+
+<section>
+<h2>How much of each current survives</h2>
+<p class="note">Fastest speed in each current's region, in cm/s, with the share of the prescribed value. The column of the state shown on the globe is highlighted. The deep pair runs from the same prescribed field, <b>without</b> and <b>with</b> the density-driven pressure force (<code>HYD_PHYDRO_SALT</code> + <code>HYD_BAROCLINIC_PGF</code>); its columns appear as the run reaches each snapshot.</p>
+<div class="scroll"><table id="tab"></table></div>
+</section>
+
+<section class="cols">
+<div>
+<h2>What is prescribed</h2>
+<ul>
+<li><b>Equatorial system</b>: Undercurrent shoaling eastward (core ~1 m/s total at 140–110°W), South Equatorial Current in two branches, North Equatorial Countercurrent, subsurface countercurrents, intermediate current; Atlantic and Indian counterparts.</li>
+<li><b>Western boundary currents</b> on the upper slope, sized from transport: Gulf Stream 32→70 Sv, Kuroshio 25→50, Agulhas 70, Brazil, East Australian, East Madagascar, Labrador, Oyashio, East Greenland, Malvinas; and their separated jets. Surface-intensified, depth mean removed (the barotropic split owns it).</li>
+<li><b>Deep conveyor</b>: North Atlantic Deep Water 18 Sv south at ~2500 m; bottom water 4 / 10 / 16 Sv north in the Atlantic / Indian / Pacific, each returned in its basin row; Antarctic Circumpolar Current 150 Sv.</li>
+<li><b>Arctic and throughflows</b>: Beaufort Gyre, Transpolar Drift, Norwegian Atlantic Current, Bering Strait inflow, Indonesian Throughflow.</li>
+<li>Interior gyres are the model's own wind-driven initial condition.</li>
+</ul>
+</div>
+<div>
+<h2>Read with care</h2>
+<ul>
+<li>The vertical grid has 83 m between the top levels, so the Undercurrent's 1 m/s core at ~115 m falls between levels: it shows as 0.77 m/s at 83 m.</li>
+<li>The East Australian and Brazil Currents come out weak (0.1–0.2 m/s against an observed 0.3–1).</li>
+<li>Weddell and Ross gyres are not prescribed yet.</li>
+<li>Each arrow is the strongest of the four 1° cells in its 2° cell, so narrow jets stay visible; the seafloor layer is each column's lowest water level.</li>
+<li>Iteration 2 is 5 seconds of model time: this shows what the projection removes at once, not how the currents evolve.</li>
+</ul>
+</div>
+</section>
+</div>
+
+<script>
+{
+const C=document.getElementById('c'),ctx=C.getContext('2d');
+let STATES=[['ic','Prescribed'],['it2','After projection (iteration 2)']];
+const VIEWS=[['Atlantic',20,-35],['Pacific',5,-160],['Indian',-15,75],['Arctic',80,-30],['Southern',-70,60]];
+const NAMES=[['Undercurrent',0,-140,[0,1]],['Gulf Stream',36,-72,[0,1,2]],['Kuroshio',31,133,[0,1,2]],['Agulhas',-34,27,[0,1,2]],['Brazil',-28,-46,[0,1]],['East Australian',-28,155,[0,1]],['Labrador',52,-54,[0,1,2]],['Indonesian Throughflow',-8,118,[0,1,2]],['Circumpolar Current',-57,-65,[0,1,2,3,4,5]],['Circumpolar Current',-55,150,[0,1,2,3,4,5]],['Deep Water (NADW)',32,-73,[2,3,4]],['Bottom water',-30,-170,[4,5]],['Bottom water',-30,-38,[5]],['Beaufort Gyre',75,-150,[0,1,2]],['Transpolar Drift',86,60,[0,1]],['Norwegian Atlantic',67,6,[0,1,2]],['North Equatorial Countercurrent',7,-120,[0,1]]];
+// regions: name, layer, lat range, lon range (deg E), component (0 = eastward only, null = speed)
+const REG=[['Equatorial Undercurrent, 140°W',0,0,0,218,222,0],['Gulf Stream',0,28,40,276,300,null],['Kuroshio',0,25,36,120,145,null],['Agulhas Current',0,-38,-28,25,40,null],['Indonesian Throughflow',1,-10,3,115,125,null],['ACC, Drake Passage',0,-62,-55,290,300,null],['North Atlantic Deep Water',3,20,50,285,330,null],['Bottom water, Pacific',5,-40,-10,180,200,null]];
+function regmax(key,[n,L,la0,la1,lo0,lo1,cp]){const A=D.states[key][L],nl=D.lon.length;let m=0;
+  D.lat.forEach((la,a)=>{if(la<la0||la>la1)return;D.lon.forEach((lo,b)=>{if(lo<lo0||lo>lo1)return;const v=A[a*nl+b];if(!v)return;m=Math.max(m,cp===null?Math.hypot(v[0],v[1]):v[cp])})});return m}
+function table(){
+  const t=document.getElementById('tab');
+  const head='<tr><th>Current</th>'+STATES.map(([k,l])=>`<th class="${k===st.s?'on':''}">${l}</th>`).join('')+'</tr>';
+  t.innerHTML=head+REG.map(r=>{const p=regmax('ic',r);const d=D.depths[r[1]];
+    return `<tr><td>${r[0]}<small>${d==='seafloor'?'seafloor':d+' m'}</small></td>`+STATES.map(([k])=>{const q=regmax(k,r);return `<td class="${k===st.s?'on':''}">${(q/10).toFixed(0)}${k==='ic'?'':`<small>${Math.round(100*q/p)} %</small>`}</td>`}).join('')+'</tr>'}).join('');
+}
+
+let D=null,st={s:'ic',d:0,lat:20,lon:-35,names:true},R=0,cx=0,cy=0,dpr=1;
+const rad=Math.PI/180;
+const mk=(id,items,key,fn)=>{const el=document.getElementById(id);el.innerHTML=items.map((t,i)=>`<button data-i="${i}">${t}</button>`).join('');el.onclick=e=>{const b=e.target.closest('button');if(!b)return;fn(+b.dataset.i);sync()};};
+function sync(){
+  document.querySelectorAll('#st button').forEach((b,i)=>b.setAttribute('aria-pressed',STATES[i][0]===st.s));
+  document.querySelectorAll('#dp button').forEach((b,i)=>b.setAttribute('aria-pressed',i===st.d));
+  document.getElementById('nm').setAttribute('aria-pressed',st.names);
+  if(D)table();
+  draw();
+}
+mk('st',STATES.map(s=>s[1]),'s',i=>st.s=STATES[i][0]);
+mk('vw',VIEWS.map(v=>v[0]),'v',i=>{st.lat=VIEWS[i][1];st.lon=VIEWS[i][2]});
+document.getElementById('nm').onclick=()=>{st.names=!st.names;sync()};
+
+function proj(la,lo){ // orthographic, returns [x,y,visible]
+  const p=la*rad,l=(lo-st.lon)*rad,p0=st.lat*rad;
+  const c=Math.sin(p0)*Math.sin(p)+Math.cos(p0)*Math.cos(p)*Math.cos(l);
+  return [cx+R*Math.cos(p)*Math.sin(l), cy-R*(Math.cos(p0)*Math.sin(p)-Math.sin(p0)*Math.cos(p)*Math.cos(l)), c];
+}
+function col(s,m){const t=Math.min(1,s/m),S=[[61,127,176],[127,211,230],[245,230,99],[255,138,92],[255,61,95]];const x=t*(S.length-1),i=Math.min(S.length-2,Math.floor(x)),f=x-i;const c=S[i].map((v,k)=>Math.round(v+(S[i+1][k]-v)*f));return `rgb(${c})`}
+function size(){dpr=devicePixelRatio||1;const w=C.clientWidth,h=C.clientHeight;C.width=w*dpr;C.height=h*dpr;R=Math.min(C.width,C.height)*0.47;cx=C.width/2;cy=C.height/2;draw()}
+function draw(){
+  if(!R)return;
+  ctx.clearRect(0,0,C.width,C.height);
+  const g=ctx.createRadialGradient(cx-R*0.3,cy-R*0.3,R*0.1,cx,cy,R);g.addColorStop(0,'#16476f');g.addColorStop(1,'#071c30');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.fill();
+  if(!D)return;
+  const nl=D.lon.length,cs=R*2*Math.PI/360*2.05;
+  ctx.fillStyle='#c9b98f';
+  D.mask.forEach((row,a)=>{for(let b=0;b<nl;b++){if(row[b]!=='1')continue;const [x,y,c]=proj(D.lat[a],D.lon[b]);if(c<=0)continue;const w=cs*Math.max(0.3,c);ctx.globalAlpha=0.45+0.55*c;ctx.fillRect(x-w/2,y-w/2,w,w)}});
+  ctx.globalAlpha=1;
+  const L=D.states[st.s][st.d],m=st.d<=1?600:(st.d===2?300:150),sc=R*0.07/m;
+  document.getElementById('kmax').textContent=(m/10)+' cm/s and more';
+  ctx.lineWidth=1.3*dpr;ctx.lineCap='round';
+  for(let a=0;a<D.lat.length;a++){const la=D.lat[a]-0.5;
+    for(let b=0;b<nl;b++){const v=L[a*nl+b];if(!v)continue;const s=Math.hypot(v[0],v[1]);if(s<5)continue;
+      const lo=D.lon[b]+0.5,[x0,y0,c]=proj(la,lo);if(c<=0.05)continue;
+      const e=0.4,[x1,y1]=proj(la+e*v[1]/s,lo+e*v[0]/s/Math.max(0.2,Math.cos(la*rad)));
+      let dx=x1-x0,dy=y1-y0;const dl=Math.hypot(dx,dy)||1;dx/=dl;dy/=dl;
+      const len=Math.min(s,2*m)*sc*Math.max(0.3,c),xe=x0+dx*len,ye=y0+dy*len,h=Math.min(len*0.45,5*dpr);
+      ctx.strokeStyle=col(s,m);ctx.globalAlpha=0.35+0.65*c;
+      ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(xe,ye);ctx.moveTo(xe,ye);ctx.lineTo(xe-dx*h-dy*h*0.6,ye-dy*h+dx*h*0.6);ctx.moveTo(xe,ye);ctx.lineTo(xe-dx*h+dy*h*0.6,ye-dy*h-dx*h*0.6);ctx.stroke()}}
+  ctx.globalAlpha=1;
+  ctx.strokeStyle='rgba(127,211,230,0.35)';ctx.lineWidth=1.5*dpr;ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.stroke();
+  if(st.names){ctx.font=`600 ${13*dpr}px Barlow,sans-serif`;ctx.textAlign='center';
+    NAMES.forEach(([n,la,lo,ds])=>{if(!ds.includes(st.d))return;const [x,y,c]=proj(la,lo);if(c<=0.15)return;
+      ctx.lineWidth=3*dpr;ctx.strokeStyle='rgba(4,18,31,0.85)';ctx.strokeText(n,x,y);ctx.fillStyle='#ffffff';ctx.fillText(n,x,y)})}
+  const dlab=D.depths[st.d]==='seafloor'?'at the seafloor (lowest water level)':`at ${D.depths[st.d]} m`;
+  document.getElementById('rd').textContent=`${(STATES.find(x=>x[0]===st.s)||['',''])[1]}, ${dlab}.`;
+}
+// drag to rotate, click to read
+let drag=null,moved=false;
+C.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,st.lat,st.lon];moved=false;C.setPointerCapture(e.pointerId)});
+C.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(Math.abs(dx)+Math.abs(dy)>3)moved=true;const k=180/(R/dpr*Math.PI);st.lon=drag[3]-dx*k;st.lat=Math.max(-89,Math.min(89,drag[2]+dy*k));draw()});
+C.addEventListener('pointerup',e=>{const was=moved;drag=null;if(was||!D)return;
+  const r=C.getBoundingClientRect(),x=(e.clientX-r.left)*dpr-cx,y=-((e.clientY-r.top)*dpr-cy);const rr=Math.hypot(x,y)/R;if(rr>=1)return;
+  const z=Math.sqrt(1-rr*rr),p0=st.lat*rad,X=x/R,Y=y/R;
+  const la=Math.asin(z*Math.sin(p0)+Y*Math.cos(p0))/rad,lo=st.lon+Math.atan2(X,z*Math.cos(p0)-Y*Math.sin(p0))/rad;
+  const a=Math.round((88-la)/2),b=((Math.round(((lo%360)+360)%360/2))%D.lon.length);
+  if(a<0||a>=D.lat.length)return;
+  const out=STATES.map(([s,n])=>{const v=D.states[s][st.d][a*D.lon.length+b];if(!v)return `${n}: land`;const sp=Math.hypot(v[0],v[1])/10,dir=(Math.atan2(v[0],v[1])/rad+360)%360;return `${n}: ${sp.toFixed(1)} cm/s toward ${Math.round(dir)}°`});
+  document.getElementById('pick').textContent=`${Math.abs(D.lat[a])}°${D.lat[a]>=0?'N':'S'} ${D.lon[b]}°E — `+out.join('; ')});
+window.addEventListener('keydown',e=>{if(e.target!==document.body&&e.target!==C)return;const s=5;if(e.key==='ArrowLeft')st.lon-=s;else if(e.key==='ArrowRight')st.lon+=s;else if(e.key==='ArrowUp')st.lat=Math.min(89,st.lat+s);else if(e.key==='ArrowDown')st.lat=Math.max(-89,st.lat-s);else return;e.preventDefault();draw()});
+const ro=new ResizeObserver(size);ro.observe(C);
+fetch('data.json').then(async r=>{
+  const rd=r.body.getReader();let got=0,parts=[];const el=document.getElementById('rd');
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;el.textContent=`Loading the field… ${(got/1e6).toFixed(1)} MB`}
+  const txt=new TextDecoder().decode(await new Blob(parts).arrayBuffer());D=JSON.parse(txt);
+  if(D.labels)STATES=Object.keys(D.states).map(k=>[k,D.labels[k]||k]);
+  mk('st',STATES.map(s=>s[1]),'s',i=>st.s=STATES[i][0]);
+  mk('dp',D.depths.map(d=>d==='seafloor'?'Seafloor':d+' m'),'d',i=>st.d=i);sync();
+}).catch(()=>{document.getElementById('rd').textContent='The field could not be loaded.'});
+sync();
+}
+</script>
+</body>
+</html>
