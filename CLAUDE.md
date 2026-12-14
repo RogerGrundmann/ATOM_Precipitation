@@ -185,6 +185,17 @@ Gulf Stream 55 %, NADW 68 %, Pacific bottom water 71 %); draft in `python/thc3d_
 Brazil Currents weak (0.1-0.2 m/s), no Weddell/Ross gyres; the 3000-iteration pair without/with
 `HYD_PHYDRO_SALT` + `HYD_BAROCLINIC_PGF` is `run_thcrf.sh`. Mode 1 vs 2 of `HYD_THC_IC` no longer differ.
 
+**THE MODEL FORGETS THE CONVEYOR IC WITHIN ~50 ITERATIONS, WHATEVER IT LOOKS LIKE** (`5f7578e`, deep 50-iteration probes
+with wind, `run_dk*.sh`, `thc_decay.py`). The barotropic split takes 67 % of the KE but from the depth-mean flow: with
+`HYD_BT_SPLIT_STRENGTH=0` the boundary currents fade identically. Neither `HYD_IC_STORE`, `HYD_BT_SPLIT_WEIGHTED`, the
+biharmonic (off) nor the polar filter (89 deg) changes it. One-cell (80 km) jets smear over 3-4 cells in 5 iterations;
+widened (`HYD_THC_WIDTH_MIN=300`) they keep a larger share but end at the SAME absolute speed (Gulf Stream 12 cm/s,
+NADW 5 cm/s at 50 either way). Holding currents needs the model's own forcing and density, not an initial condition.
+**AND EVERY RUN OF 2026-12-14 MORNING (`dp_0`, `scm_0/1`, `thc_rf/rfp/rfpt`) HAD NO WIND FILE** (fresh output dirs,
+file not copied; the logs said `transfer file not found`). Reruns with wind (`run_wind.sh`, guarded): `dp_0w` KE equals
+`dp_ca` to 5 digits, so `HYD_CONV_ADJ` does NOT drive the deep surface growth; shallow with `HYD_DAMP_T_MASS`,
+`CONV_ADJ` moves mean T 0.005 K (old filter -0.44 K). **Seed every new output dir with the transfer file.**
+
 ## The ported A/B knobs, and what each MEASURED here
 
 All but `ATM_V_MASSBAL` default to what this tree has always done, and all are verified
