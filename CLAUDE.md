@@ -171,6 +171,20 @@ upper profile within 3 %.** Deep (`ca_bf`, 300): seafloor 28.6 -> 35.1 psu, stat
 -O0 byte check both directions (`run_vbf.sh`): 26/26 shallow each way, 19/19 deep, control 22 differ.
 `HYD_BATHY_FILTER_FIX=0` restores the old branch. **Every ocean run before this date carries the artefact.**
 
+## Deep mode: the biharmonic follows the time step, and the conveyor-belt IC is analytic (2026-12-14, user)
+
+**`HYD_A_H_BIHARM_DT_SCALE` (default 1, `f3c191a`)** multiplies the biharmonic by `200/L_hyd`: 1e19 was sized for the
+200 m grid (0.083 s/iter) and NaN'd the deep mode (2.5 s/iter) at iteration 19; deep now runs at 3.33e17. Shallow
+byte-identical. **`HYD_THC_IC` is rebuilt (`a84de98`)**: the Open-University box routines and
+`ThermoHalineConveyorBelt.h` are deleted (a deliberate departure from the family identical-files rule) and
+`applyThermohalineIC` writes analytic fields by depth in metres -- `HYD_THC_EQ` (equatorial system), `HYD_THC_DEEP`
+(NADW 18 Sv, AABW 4/10/16 Sv on basin floors deeper than 3000 m, ACC 150 Sv), `HYD_THC_WBC` (ten boundary currents on
+the 1000 m slope + four jets, depth mean removed), `HYD_THC_ARCTIC` / `HYD_THC_ITF`. `HYD_THC_IC_DUMP=1` writes the
+prescribed field. **The initial projection keeps only 41-71 % of each current** (Undercurrent 41 %, Agulhas 42 %,
+Gulf Stream 55 %, NADW 68 %, Pacific bottom water 71 %); draft in `python/thc3d_ic/`. Open: East Australian and
+Brazil Currents weak (0.1-0.2 m/s), no Weddell/Ross gyres; the 3000-iteration pair without/with
+`HYD_PHYDRO_SALT` + `HYD_BAROCLINIC_PGF` is `run_thcrf.sh`. Mode 1 vs 2 of `HYD_THC_IC` no longer differ.
+
 ## The ported A/B knobs, and what each MEASURED here
 
 All but `ATM_V_MASSBAL` default to what this tree has always done, and all are verified
