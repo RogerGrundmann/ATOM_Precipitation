@@ -56,4 +56,13 @@ inline bool biharm_scaled(){
     return b;
 }
 
+// HYD_A_H_BIHARM_DT_SCALE=<0|1> (default 1 since 2026-12-14, user, OCN-DEEP-BIHARM). B was sized for the SHALLOW
+// grid, where one iteration is dt*L_hyd/u_0 = 0.083 s (om_b1e19, L_hyd = 200 m). The explicit damping per iteration
+// goes as B*dt*L_hyd/u_0, so in deep mode (L_hyd = 6000 m, 2.5 s per iteration) the same B is 30x stronger per
+// iteration: its 2dx e-folding is 0.06 iterations and the run NaN'd at iteration 19. The factor 200/L_hyd holds the
+// e-folding in ITERATIONS at the shallow value in every depth mode (deep: B_eff = 3.33e17; 3.3e17 ran 300 clean).
+// Set once per time slice by cHydrosphereModel after the depth mode fixes L_hyd. It stays exactly 1.0 in shallow
+// mode, and the RHS does not multiply by it then, so the shallow branch is byte-identical.
+inline double biharm_dt_scale = 1.0;
+
 }  // namespace HydHorizVisc

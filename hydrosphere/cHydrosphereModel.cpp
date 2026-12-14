@@ -22,6 +22,7 @@ void rollRestart(const std::string& out, const char* model, int Ma, int iter, in
 #include "UtilsHyd.h"
 #include "HydTAttrib.h"
 #include "HydConvAdjust.h"
+#include "HydHorizViscosity.h"
 #include "TurbulenceHyd.h"
 
 using namespace std;
@@ -235,6 +236,11 @@ void cHydrosphereModel::RunTimeSlice(int Ma){
         std::cerr << "WARNING: unknown ocean_depth_mode \"" << ocean_depth_mode
                   << "\" — using L_hyd = " << L_hyd << " m from config.\n";
     }
+
+    // HYD_A_H_BIHARM_DT_SCALE (default 1, OCN-DEEP-BIHARM): B is the shallow-grid value (L_hyd = 200 m, where
+    // om_b1e19 measured it); 200/L_hyd keeps its 2dx e-folding in ITERATIONS the same in every depth mode.
+    // Exactly 1.0 in shallow mode. See HydHorizViscosity.h.
+    HydHorizVisc::biharm_dt_scale = knob::on(knob::HYD_A_H_BIHARM_DT_SCALE) ? 200.0 / L_hyd : 1.0;
 
     UtilsHyd(*this).resetArrays();
 
@@ -613,7 +619,11 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
                      << " W/m2/K -> tau = " << tau << " s = " << tau / 86400.0
                      << " d = " << tau / s_per << " iterations" << endl;
             }
-            const double b_h = knob::real(knob::HYD_A_H_BIHARM);
+            // the EFFECTIVE B, i.e. with HYD_A_H_BIHARM_DT_SCALE's 200/L_hyd (1.0 in shallow mode)
+            const double b_h = knob::real(knob::HYD_A_H_BIHARM) * HydHorizVisc::biharm_dt_scale;
+            if(b_h != 0.0 && HydHorizVisc::biharm_dt_scale != 1.0)
+                cout << "      OGCM: [SCALES] A_H_BIHARM_DT_SCALE: B = " << knob::real(knob::HYD_A_H_BIHARM)
+                     << " x 200/L_hyd = " << HydHorizVisc::biharm_dt_scale << endl;
             if(b_h != 0.0)
                 cout << "      OGCM: [SCALES] A_H_BIHARM = " << b_h << " m4/s -> 2dx e-folding "
                      << 1.0 / (b_h * k2 * k2) << " s = " << 1.0 / (b_h * k2 * k2) / s_per

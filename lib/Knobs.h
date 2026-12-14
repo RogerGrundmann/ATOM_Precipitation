@@ -193,6 +193,7 @@ enum Kind { Result, Diag };   // Diag = print, dump or output cadence only; cann
     X(HYD_A_H, "0.0", Result, 'R', "Laplacian; biharmonic preferred") \
     X(HYD_A_H_BIHARM, "1.0e19", Result, 'F', "default 1.0e19 since 09-30 (OCN-METRIC, om_b1e19: noise 0.515, radial u 2400x below shipped; 3e19 ran away)") \
     X(HYD_A_H_BIHARM_SCALED, "1", Result, 'F', "default 1 since 09-30 (sin^4 scaling; unscaled 3e18 NaN'd at the pole with floor 0.26)") \
+    X(HYD_A_H_BIHARM_DT_SCALE, "1", Result, 'R', "default 1 since 2026-12-14 (user, OCN-DEEP-BIHARM): HYD_A_H_BIHARM is the value for the SHALLOW iteration (L_hyd 200 m) and is multiplied by 200/L_hyd, so its 2dx e-folding in ITERATIONS is the same in every depth mode (deep: 1e19 -> 3.33e17; unscaled 1e19 NaN'd at iteration 19). Shallow: factor exactly 1, not applied. An explicit HYD_A_H_BIHARM is scaled too. 0 = the unscaled value") \
     X(HYD_BAROCLINIC_PGF, "0.0", Result, 'R', "pair with PHYDRO_SALT; HYDRO_SPLIT may supersede") \
     X(HYD_BC_DRAG, "0.0", Result, 'R', "numerical, not physical") \
     X(HYD_BUOY_CONSISTENT, "0.0", Result, 'R', "radial runaway; HYDRO_SPLIT") \

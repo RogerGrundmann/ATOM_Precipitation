@@ -848,6 +848,9 @@ void cHydrosphereModel::RHS_Hydrosphere_Turb(int i, int j, int k, const CellGeom
             // Scaling holds the zonal 2*dx e-folding in ITERATIONS constant with latitude;
             // sinthe2 is the FLOORED value, the same one the stencil below divides by.
             if(HydHorizVisc::biharm_scaled()) b_h_nd *= sinthe2 * sinthe2;
+            // HYD_A_H_BIHARM_DT_SCALE: 200/L_hyd, the same per-iteration strength in every depth mode
+            // (HydHorizViscosity.h). Exactly 1.0 in shallow mode, and then not applied.
+            if(HydHorizVisc::biharm_dt_scale != 1.0) b_h_nd *= HydHorizVisc::biharm_dt_scale;
 
             const double cot_the = costhe / sinthe;
             const double inv_s2  = 1.0 / sinthe2;
