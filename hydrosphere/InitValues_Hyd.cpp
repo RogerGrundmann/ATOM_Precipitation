@@ -1381,7 +1381,8 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
             {"AABW Pacific",         {{-58,0},{-50,16},{-20,14},{5,6},{18,0}},
                 {{-58,200},{-30,200},{0,190},{18,175}},                                     150, true,  0, 1000, 1500, 3500},
         };
-        for(const WBC& c : wbc){
+        for(WBC c : wbc){
+            if(knob::real(knob::HYD_THC_WIDTH_MIN) > 0) c.W = std::max(c.W, knob::real(knob::HYD_THC_WIDTH_MIN));   // 2026-12-14
             long n_cell = 0; double vmax = 0, vmax_lat = 0, vmax_z = 0; int n_row = 0;
             for(int j = 1; j < jm-1; j++){
                 const double lat = 90.0 - j * deg;
@@ -1525,6 +1526,7 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
             {"Agulhas Current",    {{-24,0},{-27,-25},{-32,-70},{-36,-70},{-38,0}},  {{-24,40},{-30,38},{-38,30}},           80, 500},
         };
         for(BC c : bcs){
+            if(knob::real(knob::HYD_THC_WIDTH_MIN) > 0) c.W = std::max(c.W, knob::real(knob::HYD_THC_WIDTH_MIN));   // 2026-12-14
             // tables may be written north -> south; lin() and the row filter need ascending latitude (2026-12-14: seven
             // southern / southward currents got 0 rows before this sort)
             std::sort(c.T.begin(), c.T.end()); std::sort(c.lon0.begin(), c.lon0.end());

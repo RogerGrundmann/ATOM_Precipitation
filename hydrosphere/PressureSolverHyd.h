@@ -932,7 +932,13 @@ public:
         // on a restart, so testing the ramp there would apply the mode outside the loop).
         const int    N_ramp = 120;
         if (m.iter_n == 0) return;                     // seed call, before the loop
-        const double ramp   = std::min(1.0, (double)m.total_iter_count / (double)N_ramp);
+        // HYD_BT_SPLIT_STRENGTH / HYD_BT_SPLIT_WEIGHTED (2026-12-14, user): conveyor-decay probes; the defaults leave the
+        // arithmetic untouched (the strength is applied only when it is not 1).
+        static const double split_s  = knob::real(knob::HYD_BT_SPLIT_STRENGTH);
+        static const bool   split_wt = knob::on(knob::HYD_BT_SPLIT_WEIGHTED);
+        if (split_s == 0.0) return;
+        double ramp = std::min(1.0, (double)m.total_iter_count / (double)N_ramp);
+        if (split_s != 1.0) ramp *= split_s;
         if (ramp <= 0.0) return;
         const int km = m.km, Kp = km - 1, isurf = m.im - 2;
         auto kper = [&](int k){ k %= Kp; if (k < 0) k += Kp; return k; };
@@ -940,8 +946,18 @@ public:
         for (int j = 1; j < m.jm-1; j++) {
             for (int k = 0; k < km; k++) {
                 int c = 0; double mv = 0.0, mw = 0.0;
-                for (int i = 0; i < m.im; i++)
-                    if (is_water(m.h, i, j, k)) { mv += m.v.x[i][j][k]; mw += m.w.x[i][j][k]; ++c; }
+                if (!split_wt) {
+                    for (int i = 0; i < m.im; i++)
+                        if (is_water(m.h, i, j, k)) { mv += m.v.x[i][j][k]; mw += m.w.x[i][j][k]; ++c; }
+                } else {
+                    double sz = 0.0;
+                    for (int i = 0; i < m.im; i++)
+                        if (is_water(m.h, i, j, k)) {
+                            const double dz = 0.5 * (m.rad.z[std::min(m.im-1, i+1)] - m.rad.z[std::max(0, i-1)]);
+                            mv += dz * m.v.x[i][j][k]; mw += dz * m.w.x[i][j][k]; sz += dz; ++c;
+                        }
+                    if (c) { mv *= c / sz; mw *= c / sz; }     // so that mv / c below is the thickness-weighted mean
+                }
                 if (c == 0) continue;
                 // coastal taper (graded, smoothstep to zero over N_taper cells):
                 // a thin/strait channel carrying full-strength u_bt shocks the coarse

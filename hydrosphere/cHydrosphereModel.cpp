@@ -59,9 +59,18 @@ namespace {
         for(int j = 0; j < m.jm; j++)
             for(int k = 0; k < m.km; k++){
                 int c = 0; double sv = 0, sw = 0;
-                for(int i = 0; i < m.im; i++)
-                    if(is_water(m.h, i, j, k)){ sv += m.v.x[i][j][k]; sw += m.w.x[i][j][k]; ++c; }
-                if(c){ mv[j*m.km + k] = sv / c; mw[j*m.km + k] = sw / c; }
+                if(!knob::on(knob::HYD_BT_SPLIT_WEIGHTED)){
+                    for(int i = 0; i < m.im; i++)
+                        if(is_water(m.h, i, j, k)){ sv += m.v.x[i][j][k]; sw += m.w.x[i][j][k]; ++c; }
+                    if(c){ mv[j*m.km + k] = sv / c; mw[j*m.km + k] = sw / c; }
+                } else {                                        // the split's own mean (2026-12-14)
+                    double sz = 0;
+                    for(int i = 0; i < m.im; i++)
+                        if(is_water(m.h, i, j, k)){
+                            const double dz = 0.5 * (m.rad.z[std::min(m.im-1, i+1)] - m.rad.z[std::max(0, i-1)]);
+                            sv += dz * m.v.x[i][j][k]; sw += dz * m.w.x[i][j][k]; sz += dz; ++c; }
+                    if(c){ mv[j*m.km + k] = sv / sz; mw[j*m.km + k] = sw / sz; }
+                }
             }
     }
 }
@@ -704,6 +713,12 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
     if(restart_from_iter < 0 && knob::on(knob::HYD_THC_TW)){
         if(ocean_depth_mode == "deep") applyThermalWindIC();
         else cout << "      OGCM: HYD_THC_TW ignored: ocean_depth_mode is not \"deep\"" << endl;
+    }
+    // HYD_IC_STORE (2026-12-14, user): RK4 integrates from un/vn/wn/tn, last written at the setup store above, before the
+    // initial projection, the barotropic seed and HYD_THC_BT/_TW. Store again so iteration 1 starts from the state set up.
+    if(restart_from_iter < 0 && knob::on(knob::HYD_IC_STORE)){
+        UtilsHyd(*this).storeIntermediateData3D(1.0);
+        cout << "      OGCM: HYD_IC_STORE  time-level-n arrays refreshed after the setup projection" << endl;
     }
 
     // ---- Convergence monitor (report-only), mirror of the atmosphere's ------------
