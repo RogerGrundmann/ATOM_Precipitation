@@ -167,6 +167,17 @@ adjustment moves the mean temperature **+0.005 K** through the heat-conserving f
 it was -0.44 K, and that filter alone cooled the ocean 0.5 K over 1000 iterations); KE identical. -O0 byte check both
 directions 26/26 shallow, 19/19 deep (`run_vfl.sh`). Set either to 0 to restore.
 
+## ⭐ DEEP MODE FILTERS t HEAT-CONSERVING AT 1/30 VERTICAL STRENGTH SINCE 2026-12-15 (user)
+
+`HYD_DAMP_T_VERT_STRENGTH` default `"mode"`: **0.0333 in deep mode, 1.0 in shallow mode** (unchanged); with
+`HYD_DAMP_T_MASS=1` (default since `0cb07d3`) this is the OCN-T-FILTER pair. The radial index-space pass at full strength
+was a ~700 m2/s vertical diffusivity pumping the re-pinned SST down: deep mean T +1.89 K over 300 iterations shipped,
++0.056 K with the pair; 2dz wave amplitude median 0.018 / p99 1.0 K against 0.045 / 2.48 (the pre-registered zigzag
+COUNT criterion, <= 0.08, was missed at 0.104 -- mK flips in isothermal deep water -- and the user accepted the
+amplitude measure instead). 0.0333 is the value every deep arm since 2026-12-12 ran with. A number overrides the default
+in both modes; `=1.0` restores the old deep branch. The banner prints `DAMP_T_VERT_STRENGTH=mode*`. -O0 byte check
+(`run_vtvd.sh`): shallow new = old 26/26; deep new = old with 0.0333 19/19; new with 1.0 = old 19/19; control 9/19 differ.
+
 ## ⭐ THE OCEAN'S RIGID LID IS ZERO-GRADIENT FOR `v`, `w` SINCE 2026-12-15 (`HYD_TOP_VEL_BC` default 1, user)
 
 `BC_Hyd` `bcRadius` set the lid value `v[im-1]`, `w[im-1]` by CUBIC extrapolation from the three levels below. Wherever

@@ -1241,7 +1241,10 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         // HYD_DAMP_T_VERT_STRENGTH (2026-12-12, default 1.0 = shipped): strength of the radial pass alone.
         // Both filters run the axes in the order k, j, i, so a horizontal call followed by a radial call
         // is the same arithmetic as the single call; at 1.0 the single call is kept (byte-identical).
-        static const double t_vert_s = knob::real(knob::HYD_DAMP_T_VERT_STRENGTH);
+        // Default "mode" (2026-12-15, user): 0.0333 in deep mode, 1.0 (single call, byte-identical) in shallow mode.
+        static const double t_vert_s = knob::is_set(knob::HYD_DAMP_T_VERT_STRENGTH)
+                                     ? knob::real(knob::HYD_DAMP_T_VERT_STRENGTH)
+                                     : (ocean_depth_mode == "deep" ? 0.0333 : 1.0);
         if(t_vert_s == 1.0){
             if(damp_t_mass) AtomUtils::damp_wiggles_mass(t, t_mass, damp_t_vert, true, true);
             else            AtomUtils::damp_wiggles(t, filt_floor(*this), damp_t_vert, true, true);
