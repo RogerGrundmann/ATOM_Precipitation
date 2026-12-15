@@ -211,6 +211,14 @@ with wind, `run_dk*.sh`, `thc_decay.py`). The barotropic split takes 67 % of the
 biharmonic (off) nor the polar filter (89 deg) changes it. One-cell (80 km) jets smear over 3-4 cells in 5 iterations;
 widened (`HYD_THC_WIDTH_MIN=300`) they keep a larger share but end at the SAME absolute speed (Gulf Stream 12 cm/s,
 NADW 5 cm/s at 50 either way). Holding currents needs the model's own forcing and density, not an initial condition.
+**THE NEW LID DOES NOT CHANGE THIS, AND THE CONVEYOR IS A STARTING GUESS ONLY (user decision 2026-12-15).** `cv1k`
+(1000 deep, `HYD_THC_IC` + `_BT` + `HYD_IC_STORE` + `HYD_CONV_ADJ` + `HYD_TOP_VEL_BC=1`, `run_cv1k.sh`), % of prescribed
+at 250 / 1000: Undercurrent 25 / 12, Gulf Stream 16 / 15, Kuroshio 34 / 36, Agulhas 6 / 6, ITF 27 / 26, NADW 22 / 22,
+AABW Pacific 23 / 35, Drake ACC 112 / 114 -- after ~250 iterations the currents sit at the model's own level. No holding
+mechanism is to be added. What does act at depth is the density route: with the new lid, `HYD_PHYDRO_SALT` +
+`HYD_BAROCLINIC_PGF` add +49 % at 1-3 km and +58 % below 3 km in 1000 deep iterations (`dg1k` vs `dc1k`, `run_dtz1k.sh`;
+surface 2.20 / 2.38 cm/s against the cubic lid's 3.11 / 3.30), large-scale below 3 km (88-91 % survives a 5x5 average),
+only 44-64 % at 1-3 km.
 **AND EVERY RUN OF 2026-12-14 MORNING (`dp_0`, `scm_0/1`, `thc_rf/rfp/rfpt`) HAD NO WIND FILE** (fresh output dirs,
 file not copied; the logs said `transfer file not found`). Reruns with wind (`run_wind.sh`, guarded): `dp_0w` KE equals
 `dp_ca` to 5 digits, so `HYD_CONV_ADJ` does NOT drive the deep surface growth; shallow with `HYD_DAMP_T_MASS`,
