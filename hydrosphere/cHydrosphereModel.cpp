@@ -23,6 +23,7 @@ void rollRestart(const std::string& out, const char* model, int Ma, int iter, in
 #include "HydTAttrib.h"
 #include "HydConvAdjust.h"
 #include "HydHorizViscosity.h"
+#include "HydKEJet.h"
 #include "TurbulenceHyd.h"
 
 using namespace std;
@@ -1086,6 +1087,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         // zonal-mean zonal velocity before the RK4 and have RHS_Hyd store its
         // per-term split this step (see write_w_momentum_budget).
         wbudget_capture = (iter_n % checkpoint == 0);
+        if(wbudget_capture && HydKEJet::on()) HydKEJet::ensure(im, jm, km);
         if(wbudget_capture){
             wbar_before.assign(im, std::vector<double>(jm, 0.0));
             zonal_mean_w(wbar_before);
@@ -1105,6 +1107,7 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         // independent switch (diffusion_ramp), decoupled from the turbulence selection.
         solveRungeKutta_Hydrosphere_Turb();
 
+        if(wbudget_capture && HydKEJet::on()) report_ke_jet();
         wbudget_capture = false;   // wbud_* now hold this iter's term split
         record_stage(1);           // stage 1: after RK4
         ta_mark(0);
@@ -1406,3 +1409,43 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
 *
 */
 
+
+
+// HYD_KE_JET_DIAG (2026-12-15, print-only): energy change of each v/w tendency term over the jet cores of four
+// conveyor boxes, in % of their KE per iteration. See HydKEJet.h.
+void cHydrosphereModel::report_ke_jet(){
+    struct Box { const char* name; double z, la0, la1; int k0, k1; };
+    const Box boxes[] = {{"Gulf Stream 83 m", 83, 34, 41, 285, 300}, {"Kuroshio 83 m", 83, 30, 37, 130, 146},
+                         {"Agulhas 83 m", 83, -38, -30, 25, 36}, {"NADW 1944 m", 1944, 20, 50, 285, 330}};
+    const char* tn[] = {"pgf", "coriolis", "advection", "diff radial", "diff horiz", "extra visc", "wind+rest", "TOTAL"};
+    for(const Box& b : boxes){
+        int il = 1; double best = 1e30;
+        for(int i = 1; i < im-1; i++){ const double d = std::fabs((rad.z[im-1] - rad.z[i]) * L_hyd - b.z); if(d < best){ best = d; il = i; } }
+        double smax = 0.0;
+        for(int la = (int)b.la0; la <= (int)b.la1; la++) for(int k = b.k0; k < b.k1; k++){
+            const int j = 90 - la, kk = k % km; if(!is_water(h, il, j, kk)) continue;
+            smax = std::max(smax, std::hypot(v.x[il][j][kk], w.x[il][j][kk])); }
+        double ke = 0.0, nus = 0.0, t[8] = {0}; int n = 0;
+        for(int la = (int)b.la0; la <= (int)b.la1; la++) for(int k = b.k0; k < b.k1; k++){
+            const int j = 90 - la, kk = k % km; if(!is_water(h, il, j, kk)) continue;
+            const double vv = v.x[il][j][kk], ww = w.x[il][j][kk];
+            if(std::hypot(vv, ww) < 0.5 * smax) continue;
+            const std::size_t p = HydKEJet::idx(il, j, kk);
+            const double tv[7] = {vbud_pgf.x[il][j][kk], vbud_cor.x[il][j][kk], vbud_adv.x[il][j][kk],
+                                  HydKEJet::rad_v[p], HydKEJet::hor_v[p], HydKEJet::ext_v[p], 0.0};
+            const double tw[7] = {wbud_pgf.x[il][j][kk], wbud_cor.x[il][j][kk], wbud_adv.x[il][j][kk],
+                                  HydKEJet::rad_w[p], HydKEJet::hor_w[p], HydKEJet::ext_w[p], 0.0};
+            double sv = 0.0, sw = 0.0; for(int q = 0; q < 6; q++){ sv += tv[q]; sw += tw[q]; }
+            for(int q = 0; q < 6; q++) t[q] += vv * tv[q] + ww * tw[q];
+            t[6] += vv * (HydKEJet::tot_v[p] - sv) + ww * (HydKEJet::tot_w[p] - sw);
+            t[7] += vv * HydKEJet::tot_v[p] + ww * HydKEJet::tot_w[p];
+            ke += 0.5 * (vv*vv + ww*ww); nus += HydKEJet::nu[p]; n++;
+        }
+        if(n == 0 || ke <= 0.0) continue;
+        cout << "      OGCM: [KE JET] iter " << iter_n << "  " << b.name << " (level " << il << ", " << n << " core cells, max "
+             << std::fixed << std::setprecision(1) << smax * u_0 * 100.0 << " cm/s, mean viscosity "
+             << std::scientific << std::setprecision(2) << nus / n * u_0 * L_hyd << " m2/s)  % of KE per iteration:";
+        for(int q = 0; q < 8; q++) cout << "  " << tn[q] << " " << std::fixed << std::setprecision(2) << 100.0 * t[q] * dt / ke;
+        cout << std::defaultfloat << endl;
+    }
+}

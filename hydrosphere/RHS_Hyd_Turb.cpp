@@ -12,6 +12,7 @@
 #include "HydTAttrib.h"
 #include "HydHorizViscosity.h"
 #include "HydBuoyancy.h"
+#include "HydKEJet.h"
 #include "Utils.h"
 
 using namespace std;
@@ -689,6 +690,16 @@ void cHydrosphereModel::RHS_Hydrosphere_Turb(int i, int j, int k, const CellGeom
         - v_metric * w_ijk + d2wdphi2 * inv_rm2sinthe2
         + 2.0 * dudphi * inv_rm2sinthe
         + dvdphi * 2.0 * costhe * inv_rm2sinthe2) * diffusion_vel_re + cross_w;
+    // HYD_KE_JET_DIAG: the shipped Laplacian split radial / rest, before anything is added to it (print-only).
+    const bool kej = wbudget_capture && HydKEJet::on();
+    if (kej) {
+        const std::size_t p = HydKEJet::idx(i, j, k);
+        HydKEJet::rad_v[p] = (d2vdr2 * exp_2_rm + dvdr * two_over_rm_exp) * diffusion_vel_re;
+        HydKEJet::rad_w[p] = (d2wdr2 * exp_2_rm + dwdr * two_over_rm_exp) * diffusion_vel_re;
+        HydKEJet::hor_v[p] = diffusion_v - HydKEJet::rad_v[p];
+        HydKEJet::hor_w[p] = diffusion_w - HydKEJet::rad_w[p];
+        HydKEJet::nu[p]    = diffusion_vel_re;
+    }
 
     // ==================================================================================
     // HYD_A_H -- AN EXPLICIT HORIZONTAL EDDY VISCOSITY, in m^2/s. Default 0 = OFF and
@@ -1172,6 +1183,11 @@ void cHydrosphereModel::RHS_Hydrosphere_Turb(int i, int j, int k, const CellGeom
 
     rhs_v.x[i][j][k] = -dpdthe_invrm - bcl_the - transport_v + diffusion_v
         + Coriolis * Coriolis_the + centrifugal * centrifugal_the;
+    if (kej) {   // HYD_KE_JET_DIAG: whatever was added to the shipped Laplacian (A_H, biharmonic, NUE_GRAD)
+        const std::size_t p = HydKEJet::idx(i, j, k);
+        HydKEJet::ext_v[p] = diffusion_v - HydKEJet::rad_v[p] - HydKEJet::hor_v[p];
+        HydKEJet::ext_w[p] = diffusion_w - HydKEJet::rad_w[p] - HydKEJet::hor_w[p];
+    }
 
     // v-momentum-budget capture (meridional). Attributes why the subtropical
     // gyres form their boundary current on the EASTERN coast instead of a
@@ -1253,6 +1269,7 @@ void cHydrosphereModel::RHS_Hydrosphere_Turb(int i, int j, int k, const CellGeom
     rhs_tke.x[i][j][k] = -transport_tke + diffusion_tke + tke_source.x[i][j][k];
     rhs_dis.x[i][j][k] = -transport_dis + diffusion_dis + dis_source.x[i][j][k];
 
+    if (kej) { const std::size_t p = HydKEJet::idx(i, j, k); HydKEJet::tot_v[p] = rhs_v.x[i][j][k]; HydKEJet::tot_w[p] = rhs_w.x[i][j][k]; }
     aux_u.x[i][j][k] = rhs_u.x[i][j][k] + dpdr_exp;
     aux_v.x[i][j][k] = rhs_v.x[i][j][k] + dpdthe_invrm;
     aux_w.x[i][j][k] = rhs_w.x[i][j][k] + dpdphi_invrs;

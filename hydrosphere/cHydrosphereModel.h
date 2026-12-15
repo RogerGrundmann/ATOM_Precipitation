@@ -266,6 +266,7 @@ private:
     void save_state(int iter, int Ma);
     bool load_state(int iter, int Ma);
     void zonal_mean_w(std::vector<std::vector<double> >& wbar);
+    void report_ke_jet();   // HYD_KE_JET_DIAG, print-only (HydKEJet.h)
     void write_w_momentum_budget(int iter);
     void write_v_momentum_budget(int iter);
     void write_deep_momentum_budget(int iter);
