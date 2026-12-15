@@ -167,6 +167,19 @@ adjustment moves the mean temperature **+0.005 K** through the heat-conserving f
 it was -0.44 K, and that filter alone cooled the ocean 0.5 K over 1000 iterations); KE identical. -O0 byte check both
 directions 26/26 shallow, 19/19 deep (`run_vfl.sh`). Set either to 0 to restore.
 
+## ⭐ THE OCEAN'S RIGID LID IS ZERO-GRADIENT FOR `v`, `w` SINCE 2026-12-15 (`HYD_TOP_VEL_BC` default 1, user)
+
+`BC_Hyd` `bcRadius` set the lid value `v[im-1]`, `w[im-1]` by CUBIC extrapolation from the three levels below. Wherever
+speed rises toward the surface that overshoots, and vertical diffusion pulls the top layer up toward the overshoot -- a
+self-feeding loop (`dp_0w` budget, 50S, iteration 3000: diffusion at 83 m +0.004 cm/s per iteration). **It was the whole
+of the deep-mode surface KE growth** (+27 % per 500 iterations, accelerating, identical with and without `HYD_CONV_ADJ`):
+deep 3000 from scratch with wind, `dz_z` (=1) KE 3.84e-5 drift **0.31 % and falling** against `dp_0w` 1.10e-4 drift
+**7.6 % and rising** (`run_tz.sh`, `tz_compare.sh`). Shallow mode unchanged (`ts_z` = `ts_c`: mean T 290.643 / 290.642,
+KE drift 1.39 / 1.45 %); no effect on the conveyor decay (`dk_tz`). -O0 byte checks: knob default 0 against `c55aa2f`
+26/26 shallow, 19/19 deep, =1 control 21 / 15 differ (`run_vtz.sh`); the flip both directions (`run_vtzf.sh`).
+**Every deep-mode run before this date carries the growth**, including `dp_ca` / `dp_pgf` (the "deep sea after 3000"
+draft) -- their surface rms 2.4 -> 8.0 cm/s is this artefact. `HYD_TOP_VEL_BC=0` restores the cubic.
+
 ## ⭐ THE OCEAN'S FILTERS SEE THE SEAFLOOR SINCE 2026-12-13 (`HYD_BATHY_FILTER_FIX` default 1, at the user's instruction)
 
 `i_bathymetry` is the topmost ROCK cell (`init_bathymetry` marks land inclusive), but `damp_wiggles` and
