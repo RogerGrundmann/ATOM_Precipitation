@@ -431,9 +431,15 @@ void cHydrosphereModel::RunTimeSlice(int Ma){
             for(int k = 0; k < km; k++)
                 u.x[i][j][k] = 0.0;
 
-    AtomUtils::damp_wiggles(u, filt_floor(*this), true, true, true);
-    AtomUtils::damp_wiggles(v, filt_floor(*this), true, true, true);
-    AtomUtils::damp_wiggles(w, filt_floor(*this), true, true, true);
+    // HYD_THC_NO_SETUP_FILTER (2026-12-15, default 0 = shipped): this filter runs after applyThermohalineIC and
+    // smooths the prescribed one-cell jets; =1 skips it when the conveyor IC was applied.
+    const bool skip_setup_filter = knob::on(knob::HYD_THC_NO_SETUP_FILTER) && knob::integer(knob::HYD_THC_IC) != 0
+                                   && Ma == 0 && ocean_depth_mode == "deep";
+    if(!skip_setup_filter){
+        AtomUtils::damp_wiggles(u, filt_floor(*this), true, true, true);
+        AtomUtils::damp_wiggles(v, filt_floor(*this), true, true, true);
+        AtomUtils::damp_wiggles(w, filt_floor(*this), true, true, true);
+    } else cout << "      OGCM: HYD_THC_NO_SETUP_FILTER: setup Shapiro filter on u, v, w skipped (conveyor IC kept unsmoothed)" << endl;
 
     UtilsHyd(*this).valueLimitationHyd();
 
