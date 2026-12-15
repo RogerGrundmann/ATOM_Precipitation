@@ -57,6 +57,7 @@ public:
         constexpr int n_both = sizeof(both_cubic) / sizeof(both_cubic[0]);
 
         const int iml = m.im - 1;
+        static const bool top_zero_grad = knob::on(knob::HYD_TOP_VEL_BC);
 
         #pragma omp parallel for schedule(static)
         for (int j = 0; j < m.jm; j++) {
@@ -111,6 +112,10 @@ public:
                 // (boundary horizontal currents are real; the instability is radial only).
                 m.u.x[0][j][k]   = 0.0;
                 m.u.x[iml][j][k] = 0.0;
+                // HYD_TOP_VEL_BC (2026-12-14, user: probe the deep-mode KE growth): the cubic extrapolation above puts a
+                // surface value LARGER than the top layer wherever speed rises toward the surface, and vertical diffusion
+                // then pulls the layer up toward it -- a self-feeding loop. 1 = zero gradient at the rigid lid for v, w.
+                if (top_zero_grad) { m.v.x[iml][j][k] = m.v.x[iml-1][j][k]; m.w.x[iml][j][k] = m.w.x[iml-1][j][k]; }
 
                 // HYD_VW_BOTTOM_ZG=<0|1>, default 0 = shipped (the cubic above stands).
                 // In shallow mode (L_hyd = 200 m, the default) i = 0 is NOT a seafloor, it is
