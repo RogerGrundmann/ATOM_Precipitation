@@ -670,6 +670,14 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
     // no-op and the run proceeds from the IC.
     if(restart_from_iter >= 0)
         load_state(restart_from_iter, Ma);
+    // HYD_THC_BT on a restart (2026-12-17, user): v_bt/w_bt are not in the restart file; project_barotropic rebuilt
+    // them from the wind alone, so the split would subtract the conveyor's column mean again from iteration 1. In the
+    // columns the conveyor changed (thcbt_mask, set by the IC sequence that also runs on a restart) the target is the
+    // column mean of the RESTORED state, taken here before any pre-loop projection: the split held the column mean on
+    // its target in the run that wrote the file, so this restores that target to within that run's last-iteration
+    // stages after the split.
+    std::vector<double> thcbt_vr, thcbt_wr;
+    if(restart_from_iter >= 0 && !thcbt_mask.empty()) thcbt_colmeans(*this, thcbt_vr, thcbt_wr);
 
     // ---- Dump-only mode: regenerate a checkpoint's ParaView output, don't advance ----
     // nm == 0 with a restart re-emits the VTK/panorama for the RESTORED state and returns.
@@ -723,6 +731,21 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
             }
         cout << "      OGCM: HYD_THC_BT  conveyor column mean added to the barotropic target in " << n
              << " columns: rms " << (sw > 0 ? 100.0 * std::sqrt(s2 / sw) : 0.0) << " cm/s, max " << 100.0 * mx << " cm/s" << endl;
+    }
+    else if(restart_from_iter >= 0 && !thcbt_vr.empty()){
+        long n = 0; double s2 = 0, sw = 0, mx = 0;
+        for(int j = 0; j < jm; j++)
+            for(int k = 0; k < km; k++){
+                const int q = j*km + k;
+                if(!thcbt_mask[q]) continue;
+                const double dv = thcbt_vr[q] - v_bt.y[j][k], dw = thcbt_wr[q] - w_bt.y[j][k];   // change against the wind-only target
+                v_bt.y[j][k] = thcbt_vr[q]; w_bt.y[j][k] = thcbt_wr[q]; ++n;
+                const double sp = std::sqrt(dv*dv + dw*dw) * u_0, cw = sin(the.z[j]);
+                s2 += cw * sp * sp; sw += cw; mx = std::max(mx, sp);
+            }
+        cout << "      OGCM: HYD_THC_BT  restart: barotropic target set to the restored column mean in " << n
+             << " conveyor columns: rms change " << (sw > 0 ? 100.0 * std::sqrt(s2 / sw) : 0.0) << " cm/s, max "
+             << 100.0 * mx << " cm/s" << endl;
     }
     // HYD_THC_TW (2026-12-12): balance the projected currents with a temperature anomaly (fresh deep runs only).
     if(restart_from_iter < 0 && knob::on(knob::HYD_THC_TW)){

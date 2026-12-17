@@ -215,8 +215,12 @@ Shallow mode is untouched. -O0 byte check `run_vthr.sh` (results in the commit m
 **`HYD_THC_BT` DEFAULT 1 SINCE 2026-12-17 (user), with it.** Without it the barotropic split pulls every column's depth
 mean back to the wind-only target and subtracts the conveyor's column mean at EVERY level: the ACC box (j=147-152,
 300 m and deeper only) left the surface at 60S westward, +0.6 -> -18.5 within 50 iterations (`output_thc_1`), while
-with it (`output_thc_bt`) the surface stays eastward (+7.8 / +9.9 at 50 / 300). **Not on restarts**: `v_bt`/`w_bt` are
-not in the restart file and are rebuilt from the wind, so a restarted run loses the conveyor's column mean (open).
+with it (`output_thc_bt`) the surface stays eastward (+7.8 / +9.9 at 50 / 300). **On restarts** (fixed the same day): `v_bt`/`w_bt`
+are not in the restart file and are rebuilt from the wind, so in the conveyor columns the target is now set to the
+restored state's column mean (taken right after `load_state`, before the pre-loop projections). 2-iteration deep
+restart: rms change 9.05 cm/s, max 95.2 against the fresh start's 9.65 / 95.3. -O0 byte check `run_vtbr.sh`: fresh
+shallow 26/26, fresh deep 19/19, restart without conveyor 19/19, restart with `HYD_THC_BT=0` 19/19; control 11/19 differ.
+Same mechanism as the 2026-12-12 chase (`21cbf41`, the split removing 66 % of the conveyor KE).
 -O0 byte check `run_vtbt.sh`: shallow 26/26, deep without conveyor 19/19, `=0` = old default 19/19, new default =
 old `=1` 19/19, control 11/19 differ.
 
