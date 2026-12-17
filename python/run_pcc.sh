@@ -5,6 +5,9 @@
 # T=pcc2: the same run with the trench-cell repair (component with land on both sides = 0), cli/pcc2_hyd. EXPECTED:
 # no flow into rock in those cells; shows how much of the deep rise and of the downward flow (pcc: 6.0 -> 7.8 mm/s
 # over 600-1600) came from them. Boundary currents at 1600 about as pcc (Gulf Stream 42, Agulhas 40 %).
+# T=pcc3 X=HYD_VW_BOTTOM_ZG=1: pcc2 + zero-gradient v, w at i = 0, cli/pcc3_hyd. EXPECTED: no runaway at level 0, KE
+# drift keeps falling to 1600 (pcc2 turned up after 1100: 2.7 -> 5.4 %; pcc 1.4 %), boundary currents as pcc2; the
+# deep-flow rise (3930 m 2.5 -> 3.8 cm/s) is NOT expected to go.
 # PRE-REGISTERED: (1) stable to 1600: no NaN, max |u| not growing after 600, KE drift falling;
 #   (2) at 300 the Gulf Stream and Agulhas keep clearly more than the control's 16 / 6 % of prescribed. The
 #   Undercurrent and Pacific bottom water are NOT expected to change (averaging alone does not touch them).
@@ -15,7 +18,7 @@ mkdir output_$t; cp $W output_$t/
 sed -e "s#output_tb4a/#output_$t/#" -e "s#<nm>300<#<nm>1600<#" -e "s#<checkpoint>50<#<checkpoint>100<#" config_tb4a.xml > config_$t.xml
 grep -q "<nm>1600<" config_$t.xml || { echo "config edit failed"; exit 1; }
 echo "start $(date +%H:%M:%S) $(md5sum < $B | cut -c1-8)"
-env OMP_NUM_THREADS=12 HYD_THC_ANALYTIC=1 HYD_PROJ_CELL_CORR=1 $B config_$t.xml > $t.log 2>&1 & p=$!
+env OMP_NUM_THREADS=12 HYD_THC_ANALYTIC=1 HYD_PROJ_CELL_CORR=1 ${X:-} $B config_$t.xml > $t.log 2>&1 & p=$!
 until grep -q -E "transfer file not found|HydrosphereDataTransfer ended" $t.log 2>/dev/null || ! kill -0 $p 2>/dev/null; do sleep 2; done
 grep -q "transfer file not found" $t.log && { kill $p; echo "$t STOPPED: wind file not read"; exit 1; }
 wait $p; echo "$t exit $? NaN $(grep -c 'NaN/Inf DETECTED' $t.log) $(date +%H:%M:%S)"

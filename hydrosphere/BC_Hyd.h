@@ -58,6 +58,7 @@ public:
 
         const int iml = m.im - 1;
         static const bool top_zero_grad = knob::on(knob::HYD_TOP_VEL_BC);
+        static const bool bot_zero_grad = knob::on(knob::HYD_VW_BOTTOM_ZG);
 
         #pragma omp parallel for schedule(static)
         for (int j = 0; j < m.jm; j++) {
@@ -127,7 +128,10 @@ public:
                 // extrapolated value. Zero-gradient v[0] = v[1], w[0] = w[1] is the neutral
                 // truncation condition: no shear across the cut, no extrapolated trend. The
                 // surface (i = im-1) is untouched. u stays Dirichlet 0 either way.
-                // HYD_VW_BOTTOM_ZG -- retired 2026-09-30 (KNOB-INV plan C, measured null / superseded); the switch and its branch are in git history.
+                // Retired 2026-09-30 (measured null in shallow mode), BACK 2026-12-17 (user) for the deep mode: with
+                // HYD_PROJ_CELL_CORR=1 a walled-in v[1] is 0, the cubic then gives v[0] ~ -3*v[2], and that runs away
+                // in the columns that have water at i = 0 (output_pcc2: 488 cm/s at 51N 160E by iteration 1600).
+                if (bot_zero_grad) { m.v.x[0][j][k] = m.v.x[1][j][k]; m.w.x[0][j][k] = m.w.x[1][j][k]; }
             }
         }
     }
