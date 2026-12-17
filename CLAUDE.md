@@ -202,7 +202,18 @@ upper profile within 3 %.** Deep (`ca_bf`, 300): seafloor 28.6 -> 35.1 psu, stat
 -O0 byte check both directions (`run_vbf.sh`): 26/26 shallow each way, 19/19 deep, control 22 differ.
 `HYD_BATHY_FILTER_FIX=0` restores the old branch. **Every ocean run before this date carries the artefact.**
 
-## Deep mode: the biharmonic follows the time step, and the conveyor-belt IC is analytic (2026-12-14, user)
+## ⭐ DEEP MODE STARTS FROM THE USER'S CONVEYOR BELT AGAIN SINCE 2026-12-17 (`HYD_THC_IC` default 1, user)
+
+At the user's instruction ("bring my THC initial conditions back and put the new THC conditions behind a knob"):
+`hydrosphere/ThermoHalineConveyorBelt.h` and the box-routine `applyThermohalineIC` are restored unchanged from
+`a84de98^` (`f3c191a`), with their knobs `HYD_THC_IC_SALT`, `_DEEP_BOTTOM`, `_DEEP_RETURN`, `_SMOOTH` (default off).
+`HYD_THC_IC` defaults to **1**: at 0 Ma in deep mode the routines' v/w change, surface currents included, is added on
+top of the SverdrupGyre wind IC (mode 2 keeps the upper 200 m wind-driven). Paleo slices and shallow mode skip it,
+silently at the default and with a warning when set. The analytic field of `a84de98` (next section) is now
+`applyThermohalineAnalyticIC`, selected by **`HYD_THC_ANALYTIC=1`**. `HYD_THC_IC=0` restores the pre-12-17 deep default.
+Shallow mode is untouched. -O0 byte check `run_vthr.sh` (results in the commit message).
+
+## Deep mode: the biharmonic follows the time step, and the conveyor-belt IC is analytic (2026-12-14, user; behind `HYD_THC_ANALYTIC` since 12-17)
 
 **`HYD_A_H_BIHARM_DT_SCALE` (default 1, `f3c191a`)** multiplies the biharmonic by `200/L_hyd`: 1e19 was sized for the
 200 m grid (0.083 s/iter) and NaN'd the deep mode (2.5 s/iter) at iteration 19; deep now runs at 3.33e17. Shallow

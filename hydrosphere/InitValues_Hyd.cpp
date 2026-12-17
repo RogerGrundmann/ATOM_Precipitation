@@ -1,5 +1,6 @@
 #include "Knobs.h"
 #include "cHydrosphereModel.h"
+#include "ThermoHalineConveyorBelt.h"
 #include "Utils.h"
 #include "cAtmosphereModel.h"
 
@@ -1218,7 +1219,8 @@ void cHydrosphereModel::LandOceanFraction() {
 // index boxes from the Open University book Ocean Circulation -- on a scratch uniform 150 m design grid and mapped their
 // change onto the model levels by depth (HYD_THC_IC_SMOOTH and HYD_THC_IC_SALT acted on that design grid). Every routine
 // has been replaced by an analytic, observation-based field written directly on the MODEL levels by depth in metres,
-// so the design grid, its two knobs and ThermoHalineConveyorBelt.h are gone (git history before this commit):
+// (2026-12-17, user: the box routines are back as the HYD_THC_IC default, see applyThermohalineIC below; this analytic
+// field now runs only with HYD_THC_ANALYTIC=1):
 //   5 HYD_THC_EQ      equatorial current system            (was IC_EquatorialCurrents)
 //   6 HYD_THC_DEEP    deep conveyor and ACC, by transport   (was IC_DeepWater, IC_South_Polar_Sea)
 //   7 HYD_THC_WBC     western boundary currents and jets    (was IC_Atlantischer/Indischer/Pazifischer_Ozean, IC_v_w_WestEastCoast)
@@ -1226,9 +1228,9 @@ void cHydrosphereModel::LandOceanFraction() {
 // Interior gyres are the wind-driven IC's (user). mode (the HYD_THC_IC value) no longer matters: 1 and 2 differed only in
 // whether the design-grid change above 200 m was kept, and the analytic fields are added at all depths.
 // The radial u is NOT set: the initial projection derives it from div(v, w).
-void cHydrosphereModel::applyThermohalineIC(int mode){
+void cHydrosphereModel::applyThermohalineAnalyticIC(int mode){
     auto z_act = [&](int i){ return (rad.z[im-1] - rad.z[i]) * L_hyd; };  // model level depth [m]
-    cout << "      OGCM: HYD_THC_IC=" << mode << "  analytic conveyor-belt initial condition on the model levels" << endl;
+    cout << "      OGCM: HYD_THC_IC=" << mode << " HYD_THC_ANALYTIC=1  analytic conveyor-belt initial condition on the model levels" << endl;
 
     // 5: HYD_THC_EQ (2026-12-14, user: "these are initial conditions from the Open University book Ocean Circulation, very
     // rough, refine them"; the boxes were then REMOVED, user: "delete the default because it is too rough", default
@@ -1800,6 +1802,256 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
             std::fclose(f);
             cout << "      OGCM: HYD_THC_IC_DUMP  prescribed v/w written to " << fn << endl;
         }
+    }
+}
+/*
+*
+*/
+// HYD_THC_IC, box routines (restored 2026-12-17, user: "bring my THC initial conditions back and put the new THC
+// conditions behind a knob"). The code below is applyThermohalineIC as of a84de98^ (f3c191a), unchanged; the analytic
+// field of a84de98 is applyThermohalineAnalyticIC above, selected by HYD_THC_ANALYTIC=1.
+// HYD_THC_IC (2026-12-12, user: "restore it with v/w only and depth-based levels").
+// ThermoHalineConveyorBelt places every current by LEVEL INDEX on the grid it was written for: a
+// uniform column with L_hyd/(im-1) = 150 m per level in deep mode ("i=1 compares to a depth of 150 m",
+// EUC at i = im-2..im-1 = 0..150 m, ACC "-5000 m deep"). The model grid is sinh-stretched (top layer
+// ~83 m, ~1600 m at im/2), so the same indices would put every current at the wrong depth. Instead:
+//   1. build a scratch DESIGN grid: same (im, jm, km), level i at depth (im-1-i)*L_hyd/(im-1);
+//      land where that depth lies below the seafloor (Bathymetry) or the surface cell is land;
+//   2. seed its v/w from the model's current v/w (the wind-driven gyres) interpolated by depth,
+//      because IC_v_w_WestEastCoast READS the existing surface currents (sign flips, smoothing);
+//   3. run the routines unchanged on the design arrays; u and c are scratch and discarded;
+//   4. add the CHANGE (design after - design before), interpolated linearly in depth, to the model's
+//      v/w. Where the routines wrote nothing the gyres are untouched; where they assigned a value the
+//      result is that value to within the interpolation error of the gyre seed.
+// mode 1: all depths. mode 2: only below 200 m (the Ekman layer keeps the wind-driven gyres).
+// The radial u is NOT taken: the July runaway came from its O(1 m/s) strips; the initial projection
+// derives u from div(v, w).
+void cHydrosphereModel::applyThermohalineIC(int mode){
+    const double dz_d = L_hyd / static_cast<double>(im - 1);           // design level spacing [m]
+    auto z_act = [&](int i){ return (rad.z[im-1] - rad.z[i]) * L_hyd; };  // model level depth [m]
+    auto z_des = [&](int i){ return (im - 1 - i) * dz_d; };             // design level depth [m]
+
+    Array hD(im, jm, km, 0.0), uD(im, jm, km, 0.0), vD(im, jm, km, 0.0), wD(im, jm, km, 0.0);
+    Array cD(c);                                                         // scratch, discarded
+
+    // 1 + 2: design mask and gyre seed
+    #pragma omp parallel for collapse(2) schedule(static)
+    for(int j = 0; j < jm; j++)
+        for(int k = 0; k < km; k++){
+            const bool land_col = is_land(h, im-1, j, k);
+            const double floor_m = Bathymetry.y[j][k];                   // positive depth of the seafloor [m]
+            for(int i = 0; i < im; i++){
+                const double z = z_des(i);
+                hD.x[i][j][k] = (land_col || z > floor_m) ? 1.0 : 0.0;
+                // model levels bracketing depth z (z_act decreases with i)
+                int a = im - 1;
+                while(a > 0 && z_act(a) < z) a--;                        // z_act(a) >= z, z_act(a+1) < z
+                if(a == im - 1){ vD.x[i][j][k] = v.x[im-1][j][k]; wD.x[i][j][k] = w.x[im-1][j][k]; continue; }
+                const double za = z_act(a), zb = z_act(a+1);
+                const double f = (za > zb) ? (za - z) / (za - zb) : 0.0;  // 0 at level a, 1 at a+1
+                vD.x[i][j][k] = (1.0 - f) * v.x[a][j][k] + f * v.x[a+1][j][k];
+                wD.x[i][j][k] = (1.0 - f) * w.x[a][j][k] + f * w.x[a+1][j][k];
+            }
+        }
+    Array vB(vD), wB(wD);
+
+    // HYD_THC_IC_SALT (2026-12-12, user: "option 1 with 0.3 psu"): the routines treat c as a MARKER (c = ca_max = 1
+    // along their currents, IC_DeepWater's 0..1 shape factor; a few blocks copy or interpolate what is there). So
+    // they run on a field that starts at 0 everywhere; what comes back is clipped to 0..1 and becomes a salinity
+    // anomaly S += amplitude * marker [psu], depth-mapped (and smoothed) exactly like the v/w change.
+    const double thc_salt = knob::real(knob::HYD_THC_IC_SALT);
+    if(thc_salt != 0.0)
+        for(int i = 0; i < im; i++) for(int j = 0; j < jm; j++) for(int k = 0; k < km; k++) cD.x[i][j][k] = 0.0;
+
+    // 3: the user's routines, unchanged
+    // HYD_THC_IC_DEEP_BOTTOM (2026-12-13, THC-DEEP-PLACE): IC_DeepWater writes design levels i_bottom = 0 .. i_deep =
+    // im/4, i.e. 6000-4500 m ABSOLUTE, so wherever the seafloor is shallower than 4500 m (the Mid-Atlantic Ridge box
+    // 40-58N 38-26W, 1470-4380 m) it finds only land and the bottom branch never enters the model. With the knob the
+    // other routines run as before, then IC_DeepWater runs alone on a copy of the design grid in which every column is
+    // shifted DOWN by its own first water level f: shifted level i = design level i + f, so the routine's i_bottom is
+    // the local seafloor and its 0..1 profile spans the 1500 m above it. It runs LAST in run() and only ASSIGNS, so
+    // seeding the shifted copy with the state after the other routines keeps its overwrite semantics. Columns whose
+    // seafloor leaves no room for the whole layer below the skin level (f + i_deep > im-2, i.e. shallower than ~1650 m
+    // at im = 41) get no deep water; IC_DeepWater found none there before either.
+    // In columns at least 6000 m deep f = 0 and the result is the shipped one.
+    const bool deep_bottom = knob::on(knob::HYD_THC_IC_DEEP_BOTTOM);
+    {
+        ThermoHalineConveyorBelt thc(*this);
+        thc.skip_deep_water = deep_bottom;
+        thc.run(hD, uD, vD, wD, cD);
+        if(deep_bottom){
+            const int layer = thc.i_deep - thc.i_bottom;
+            std::vector<std::vector<int>> fD(jm, std::vector<int>(km, -1));   // shift, -1 = no deep water
+            long n_col = 0, n_shift = 0, n_skip = 0;
+            for(int j = 0; j < jm; j++)
+                for(int k = 0; k < km; k++){
+                    int f = -1;
+                    for(int i = 0; i < im; i++) if(hD.x[i][j][k] == 0.0){ f = i; break; }
+                    if(f < 0) continue;                                      // land column
+                    n_col++;
+                    if(f + layer > im - 2){ n_skip++; continue; }            // seafloor shallower than the layer
+                    fD[j][k] = f; if(f > 0) n_shift++;
+                }
+            Array hS(im, jm, km, 1.0), uS(im, jm, km, 0.0), vS(im, jm, km, 0.0), wS(im, jm, km, 0.0), cS(im, jm, km, 0.0);
+            for(int j = 0; j < jm; j++)
+                for(int k = 0; k < km; k++){
+                    const int f = fD[j][k];
+                    if(f < 0) continue;
+                    for(int i = 0; i + f < im; i++){
+                        hS.x[i][j][k] = hD.x[i+f][j][k];
+                        uS.x[i][j][k] = uD.x[i+f][j][k]; vS.x[i][j][k] = vD.x[i+f][j][k];
+                        wS.x[i][j][k] = wD.x[i+f][j][k]; cS.x[i][j][k] = cD.x[i+f][j][k];
+                    }
+                }
+            Array vS0(vS), wS0(wS);
+            thc.IC_DeepWater(hS, uS, vS, wS, cS);
+            // HYD_THC_IC_DEEP_RETURN (2026-12-13, user: "give the deep branch a return flow"). IC_DeepWater's
+            // branch only flows one way (e.g. south at 40-58N), so each column carries a net transport and the
+            // projection removes it (HYD_KE_ATTRIB_BOX: -2 to -3 cm/s of a 2.3 cm/s branch). Return that transport
+            // in the same column, opposite and uniform over the water from the top of the deep layer to the surface
+            // (to 200 m in mode 2, whose upper 200 m is discarded below; the design skin im-1 never), so the change
+            // integrates to zero per column: an overturning, whose vertical branch the projection supplies.
+            if(knob::on(knob::HYD_THC_IC_DEEP_RETURN)){
+                long n_ret = 0, n_noroom = 0, n_rc = 0; double t2 = 0, r2 = 0;
+                for(int j = 0; j < jm; j++)
+                    for(int k = 0; k < km; k++){
+                        const int f = fD[j][k];
+                        if(f < 0) continue;
+                        double tv = 0, tw = 0;                                   // design levels are uniform: sum = integral / dz
+                        for(int i = 0; i + f < im; i++){
+                            if(hS.x[i][j][k] != 0.0) continue;
+                            tv += vS.x[i][j][k] - vS0.x[i][j][k];  tw += wS.x[i][j][k] - wS0.x[i][j][k];
+                        }
+                        if(tv == 0.0 && tw == 0.0) continue;
+                        std::vector<int> up;
+                        for(int i = layer + 1; i + f < im - 1; i++){
+                            if(hS.x[i][j][k] != 0.0) continue;
+                            if(mode == 2 && z_des(i + f) <= 200.0) continue;
+                            up.push_back(i);
+                        }
+                        if(up.empty()){ n_noroom++; continue; }
+                        const double rv = tv / up.size(), rw = tw / up.size();
+                        for(int i : up){ vS.x[i][j][k] -= rv; wS.x[i][j][k] -= rw; }
+                        n_ret++; t2 += tv*tv + tw*tw; r2 += (rv*rv + rw*rw) * up.size(); n_rc += up.size();
+                    }
+                cout << "      OGCM: HYD_THC_IC_DEEP_RETURN  deep-branch transport returned in " << n_ret << " columns (" << n_noroom
+                     << " without room above the layer, left open); rms column transport " << (n_ret ? std::sqrt(t2/n_ret) * u_0 * dz_d : 0.0)
+                     << " m2/s, rms return speed " << (n_rc ? std::sqrt(r2/n_rc) * u_0 * 100.0 : 0.0) << " cm/s over " << n_rc << " design cells" << endl;
+            }
+            long n_set = 0;
+            for(int j = 0; j < jm; j++)
+                for(int k = 0; k < km; k++){
+                    const int f = fD[j][k];
+                    if(f < 0) continue;
+                    for(int i = 0; i + f < im; i++){
+                        if(hS.x[i][j][k] != 0.0) continue;
+                        if(vD.x[i+f][j][k] != vS.x[i][j][k] || wD.x[i+f][j][k] != wS.x[i][j][k]) n_set++;
+                        uD.x[i+f][j][k] = uS.x[i][j][k]; vD.x[i+f][j][k] = vS.x[i][j][k];
+                        wD.x[i+f][j][k] = wS.x[i][j][k]; cD.x[i+f][j][k] = cS.x[i][j][k];
+                    }
+                }
+            cout << "      OGCM: HYD_THC_IC_DEEP_BOTTOM  IC_DeepWater relative to the local seafloor (" << layer * dz_d
+                 << " m layer): " << n_col << " water columns, " << n_shift << " shifted, " << n_skip
+                 << " too shallow (no deep water), " << n_set << " design cells changed" << endl;
+        }
+    }
+
+    // 3b: the change itself, on the design grid (vD, wD now hold dv, dw)
+    for(int i = 0; i < im; i++)
+        for(int j = 0; j < jm; j++)
+            for(int k = 0; k < km; k++){
+                vD.x[i][j][k] -= vB.x[i][j][k];
+                wD.x[i][j][k] -= wB.x[i][j][k];
+                if(thc_salt != 0.0) cD.x[i][j][k] = std::min(1.0, std::max(0.0, cD.x[i][j][k]));   // marker 0..1
+            }
+
+    // 3c: HYD_THC_IC_SMOOTH (2026-12-12, user: "they might be a little peaky"). The routines set currents
+    // as index bands with sharp edges. N passes of the land-aware 1-2-1 filter on the CHANGE, all three
+    // axes, on the uniform design grid (so the vertical pass is a plain 150 m smoothing); land neighbours
+    // are no-flux. Each pass removes the 2-cell mode and widens a step by ~1 cell; the effective Gaussian
+    // width is ~sqrt(N/2) cells. Printed before and after: rms, max, and rms(horizontal 2nd diff)/rms.
+    auto peaky = [&](const char* tag){
+        double s2 = 0, l2 = 0, mx = 0; long n = 0;
+        for(int i = 0; i < im; i++)
+            for(int j = 1; j < jm-1; j++)
+                for(int k = 0; k < km; k++){
+                    if(hD.x[i][j][k] != 0.0) continue;
+                    const double a2 = vD.x[i][j][k]*vD.x[i][j][k] + wD.x[i][j][k]*wD.x[i][j][k];
+                    if(a2 == 0.0) continue;
+                    const int kp = (k+1) % km, km1 = (k-1+km) % km;
+                    auto lap = [&](Array& f){ return f.x[i][j+1][k] + f.x[i][j-1][k] + f.x[i][j][kp] + f.x[i][j][km1] - 4.0*f.x[i][j][k]; };
+                    const double lv = lap(vD), lw = lap(wD);
+                    s2 += a2; l2 += lv*lv + lw*lw; mx = std::max(mx, std::sqrt(a2)); n++;
+                }
+        cout << "      OGCM: HYD_THC_IC change on the design grid, " << tag << ": rms " << (n ? std::sqrt(s2/n)*u_0 : 0.0)
+             << " m/s  max " << mx*u_0 << " m/s  grid-scale index rms(lap)/rms " << (s2 > 0 ? std::sqrt(l2/s2) : 0.0)
+             << "  (" << n << " cells)" << endl;
+    };
+    const int thc_smooth = knob::integer(knob::HYD_THC_IC_SMOOTH);
+    if(thc_smooth > 0){
+        peaky("before smoothing");
+        std::vector<std::vector<int>> isurfD(jm, std::vector<int>(km, static_cast<int>(+im)));
+        for(int j = 0; j < jm; j++)
+            for(int k = 0; k < km; k++)
+                for(int i = 0; i < im; i++)
+                    if(hD.x[i][j][k] == 0.0){ isurfD[j][k] = i; break; }   // water is i >= first water level
+        AtomUtils::damp_wiggles(vD, &isurfD, true, true, true, 1.0, thc_smooth);
+        AtomUtils::damp_wiggles(wD, &isurfD, true, true, true, 1.0, thc_smooth);
+        if(thc_salt != 0.0) AtomUtils::damp_wiggles(cD, &isurfD, true, true, true, 1.0, thc_smooth);
+        peaky((std::to_string(thc_smooth) + " passes").c_str());
+    }
+
+    // HYD_THC_IC_SALT: the routines' salinity change is applied like v/w. Copy of c to report what changed.
+    Array c_before(thc_salt != 0.0 ? c : Array());
+
+    // 4: add the change, interpolated by depth, to water cells of the model grid
+    const double z_ekman = (mode == 2) ? 200.0 : -1.0;
+    double sq_up = 0, sq_lo = 0, mx = 0; long n_up = 0, n_lo = 0, n_set = 0;
+    #pragma omp parallel for collapse(2) schedule(static) reduction(+:sq_up,sq_lo,n_up,n_lo,n_set) reduction(max:mx)
+    for(int j = 0; j < jm; j++)
+        for(int k = 0; k < km; k++)
+            for(int i = 0; i < im; i++){
+                if(is_land(h, i, j, k)) continue;
+                const double z = z_act(i);
+                if(z <= z_ekman) continue;
+                const double s  = z / dz_d;                              // depth in design levels
+                const int    d0 = std::min(im - 1, static_cast<int>(std::floor(s)));
+                const int    d1 = std::min(im - 1, d0 + 1);
+                const double f  = s - d0;
+                const int    i0 = im - 1 - d0, i1 = im - 1 - d1;         // design indices
+                const double dv = (1.0 - f) * vD.x[i0][j][k] + f * vD.x[i1][j][k];
+                const double dw = (1.0 - f) * wD.x[i0][j][k] + f * wD.x[i1][j][k];
+                if(thc_salt != 0.0){
+                    const double mk = (1.0 - f) * cD.x[i0][j][k] + f * cD.x[i1][j][k];      // marker, 0..1
+                    if(mk != 0.0) c.x[i][j][k] += thc_salt * mk / c_35;                       // psu -> c = S/c_35
+                }
+                if(dv == 0.0 && dw == 0.0) continue;
+                v.x[i][j][k] += dv;  w.x[i][j][k] += dw;
+                const double a2 = dv*dv + dw*dw;
+                if(z <= 200.0){ sq_up += a2; n_up++; } else { sq_lo += a2; n_lo++; }
+                n_set++; mx = std::max(mx, std::sqrt(a2));
+            }
+    cout << "      OGCM: HYD_THC_IC=" << mode << "  ThermoHalineConveyorBelt v/w added on depth-mapped levels"
+         << " (design grid " << dz_d << " m/level): " << n_set << " cells changed"
+         << ";  rms |dV| upper 200 m " << (n_up ? std::sqrt(sq_up/n_up) * u_0 : 0.0) << " m/s (" << n_up << " cells)"
+         << ", below " << (n_lo ? std::sqrt(sq_lo/n_lo) * u_0 : 0.0) << " m/s (" << n_lo << " cells)"
+         << ";  max |dV| " << mx * u_0 << " m/s" << endl;
+    if(thc_salt != 0.0){
+        std::vector<double> sc;  long n_neg = 0, n_fresh = 0, n_hyper = 0; double dsum = 0;
+        for(int i = 0; i < im; i++)
+            for(int j = 0; j < jm; j++)
+                for(int k = 0; k < km; k++){
+                    if(is_land(h, i, j, k) || c.x[i][j][k] == c_before.x[i][j][k]) continue;
+                    const double psu = c.x[i][j][k] * c_35;
+                    sc.push_back(psu); dsum += (c.x[i][j][k] - c_before.x[i][j][k]) * c_35;
+                    if(psu < 0.0) n_neg++; else if(psu < 30.0) n_fresh++; else if(psu > 40.0) n_hyper++;
+                }
+        std::sort(sc.begin(), sc.end());
+        auto pc = [&](double q){ return sc.empty() ? 0.0 : sc[static_cast<std::size_t>(q * (sc.size() - 1))]; };
+        cout << "      OGCM: HYD_THC_IC_SALT=" << thc_salt << " psu  salinity changed in " << sc.size() << " cells: resulting psu min " << pc(0.0)
+             << "  p05 " << pc(0.05) << "  p50 " << pc(0.5) << "  p95 " << pc(0.95) << "  max " << pc(1.0)
+             << ";  mean change " << (sc.empty() ? 0.0 : dsum / sc.size()) << " psu;  cells < 0 psu " << n_neg
+             << ", 0-30 psu " << n_fresh << ", > 40 psu " << n_hyper << endl;
     }
 }
 /*

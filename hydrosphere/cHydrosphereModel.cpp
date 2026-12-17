@@ -399,28 +399,36 @@ void cHydrosphereModel::RunTimeSlice(int Ma){
     // thermohaline circulation should develop on its own. Dropped entirely; the
     // salinity is initSalinity's (NASA SSS / paleo + Gill interior).
 
-    // HYD_THC_IC (2026-12-12, default 0 = off): the user's conveyor-belt currents, restored from
+    // HYD_THC_IC (2026-12-12; default 1 since 2026-12-17): the user's conveyor-belt currents, restored from
     // 06e80fb^ with v/w only and depth-based levels; see applyThermohalineIC (InitValues_Hyd.cpp).
     // 2026-12-13 (user): PRESENT DAY ONLY. The routines place every current by hard-coded grid indices of today's
     // geography (k 322-332 = Mid-Atlantic 38-28W, the Brazil, Peru and Kuroshio boxes, ...); on another time slice's
     // continents they would land on unrelated water or on land. Skipped, with a warning, for Ma != 0. The HYD_THC_BT
     // mask is file-scope, so it is cleared here for every slice: a 0 Ma mask must not act on a later slice.
+    // 2026-12-17 (user: "bring my THC initial conditions back and put the new THC conditions behind a knob"): HYD_THC_IC
+    // defaults to 1 again and runs the user's box routines (applyThermohalineIC, restored from a84de98^) at all depths,
+    // their surface currents included; HYD_THC_ANALYTIC=1 selects the analytic field of a84de98 instead. At the default
+    // the inapplicable cases (paleo slices, shallow mode) skip it silently; an explicit setting still warns.
     thcbt_mask.clear();
-    if(const int thc = knob::integer(knob::HYD_THC_IC); thc != 0 && Ma != 0)
-        cout << "      OGCM: WARNING: HYD_THC_IC=" << thc << " ignored at " << Ma
-             << " Ma: the conveyor-belt routines are written for present-day geography (0 Ma only)" << endl;
+    const bool thc_explicit = knob::is_set(knob::HYD_THC_IC);
+    if(const int thc = knob::integer(knob::HYD_THC_IC); thc != 0 && Ma != 0){
+        if(thc_explicit)
+            cout << "      OGCM: WARNING: HYD_THC_IC=" << thc << " ignored at " << Ma
+                 << " Ma: the conveyor-belt routines are written for present-day geography (0 Ma only)" << endl;
+    }
     else if(thc != 0){
         if(ocean_depth_mode == "deep"){
             const bool bt = knob::on(knob::HYD_THC_BT);
             if(bt) thcbt_colmeans(*this, thcbt_v0, thcbt_w0);
-            applyThermohalineIC(thc);
+            if(knob::on(knob::HYD_THC_ANALYTIC)) applyThermohalineAnalyticIC(thc);
+            else                                 applyThermohalineIC(thc);
             if(bt){
                 std::vector<double> v1, w1; thcbt_colmeans(*this, v1, w1);
                 thcbt_mask.assign(jm * km, 0);
                 for(int q = 0; q < jm * km; q++) thcbt_mask[q] = (v1[q] != thcbt_v0[q] || w1[q] != thcbt_w0[q]);
             }
         }
-        else cout << "      OGCM: HYD_THC_IC=" << thc << " ignored: ocean_depth_mode is not \"deep\"" << endl;
+        else if(thc_explicit) cout << "      OGCM: HYD_THC_IC=" << thc << " ignored: ocean_depth_mode is not \"deep\"" << endl;
     }
 
     // Vertical (radial) velocity is DIAGNOSTIC, not prescribed: SverdrupGyre sets
