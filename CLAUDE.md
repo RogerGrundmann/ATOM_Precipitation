@@ -212,6 +212,13 @@ top of the SverdrupGyre wind IC (mode 2 keeps the upper 200 m wind-driven). Pale
 silently at the default and with a warning when set. The analytic field of `a84de98` (next section) is now
 `applyThermohalineAnalyticIC`, selected by **`HYD_THC_ANALYTIC=1`**. `HYD_THC_IC=0` restores the pre-12-17 deep default.
 Shallow mode is untouched. -O0 byte check `run_vthr.sh` (results in the commit message).
+**`HYD_THC_BT` DEFAULT 1 SINCE 2026-12-17 (user), with it.** Without it the barotropic split pulls every column's depth
+mean back to the wind-only target and subtracts the conveyor's column mean at EVERY level: the ACC box (j=147-152,
+300 m and deeper only) left the surface at 60S westward, +0.6 -> -18.5 within 50 iterations (`output_thc_1`), while
+with it (`output_thc_bt`) the surface stays eastward (+7.8 / +9.9 at 50 / 300). **Not on restarts**: `v_bt`/`w_bt` are
+not in the restart file and are rebuilt from the wind, so a restarted run loses the conveyor's column mean (open).
+-O0 byte check `run_vtbt.sh`: shallow 26/26, deep without conveyor 19/19, `=0` = old default 19/19, new default =
+old `=1` 19/19, control 11/19 differ.
 
 ## Deep mode: the biharmonic follows the time step, and the conveyor-belt IC is analytic (2026-12-14, user; behind `HYD_THC_ANALYTIC` since 12-17)
 
