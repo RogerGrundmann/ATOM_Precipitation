@@ -234,6 +234,7 @@ enum Kind { Result, Diag };   // Diag = print, dump or output cadence only; cann
     X(HYD_METRIC_SIN_FLOOR, "0.26", Result, 'P', "0.26 since 09-28, was 0.4 (ro_osf26/40: 75-90 KE -7.5 %, equatorward null; matches the atmosphere)") \
     X(HYD_NUE_GRAD, "0.0", Result, 'R', "off; would inherit the broken metric") \
     X(HYD_PHYDRO_SALT, "0", Result, 'R', "pair") \
+    X(HYD_PROJ_CELL_CORR, "0", Result, 'R', "project_velocity Step 4 (2026-12-17, user, THC-DECAY): 1 = keep the cell velocity and subtract only the averaged pressure correction of its two faces (transpose of the source averaging, half weight beside land); 0 = replace the cell by the average of its two faces, a 1-2-1 smoothing every 2 iterations that alone reproduces the loss of the conveyor's boundary currents") \
     X(HYD_RESTART_KEEP, "", Diag, 'I', "=all keeps every periodic ocean restart file (default: only the latest)") \
     X(HYD_RUN_NEUMANN, "1", Result, 'F', "default 1 since 09-30, with METRIC_RADIUS") \
     X(HYD_SFC_FLUX, "0.0", Result, 'R', "unmeasured")

@@ -664,6 +664,46 @@ public:
         // cell against a boundary correctly gets a halved (reduced) velocity. The
         // average also carries an implicit 1-2-1 smoothing of the pre-projection
         // velocity (mild, stabilising — inherent to Rhie-Chow collocation).
+        // [2026-12-17: NOT mild -- applied every 2 iterations it alone takes the conveyor's boundary currents to the
+        //  model's level, proj_smooth_test.py: Agulhas 6 %, Gulf Stream 12 % after 150 calls.]
+        //
+        // HYD_PROJ_CELL_CORR=1 (2026-12-17, user, default 0 = the face average above): keep the cell velocity and
+        // subtract only the pressure correction of its two faces, u -= A^T grad_face(p), where A is the masked
+        // cell->face average of Step 1 and A^T its transpose. In the open interior this IS the pre-dd5f2eb central
+        // gradient; the difference is at walls. The old form SKIPPED the correction of any cell beside land, so
+        // source and correction were not transposes and the projection could ADD energy there -- the deep cells
+        // that ran away. Here the water face of such a cell keeps its half weight (a land face contributes 0, as in
+        // Step 1), and the converged projection is I - A^T P A with P an orthogonal projector and |A| <= 1: it can
+        // only remove kinetic energy. The radial weights are those of the transpose on the stretched grid
+        // (face spacing hp over the cell's hs), so exp_rm * (dp_hi + dp_lo) / hs.
+        static const bool cell_corr = knob::on(knob::HYD_PROJ_CELL_CORR);
+        if (cell_corr) {
+            #pragma omp parallel for collapse(2) schedule(static)
+            for (int i = 1; i < m.im-1; i++) {
+                for (int j = 1; j < m.jm-1; j++) {
+                    const double rm           = m.rad.z[i];
+                    const double rh           = m.metricRadius(rm);   // HYD_METRIC_RADIUS
+                    const double cr = 1.0 / ((rm + 1.0) * (m.rad.z[i+1] - m.rad.z[i-1]));
+                    const double ct = 0.5 * inv_dthe / rh;
+                    const double cp = 0.5 * inv_dphi / (rh * sinthe_tab[j]);
+                    for (int k = 1; k < m.km-1; k++) {
+                        if (!water(i, j, k)) continue;
+                        const double p = m.p_dyn.x[i][j][k];
+                        // pressure steps across the two faces of each direction, 0 through a land face
+                        const double dRp = water(i+1,j,k) ? m.p_dyn.x[i+1][j][k] - p : 0.0;
+                        const double dRm = water(i-1,j,k) ? p - m.p_dyn.x[i-1][j][k] : 0.0;
+                        const double dTp = water(i,j+1,k) ? m.p_dyn.x[i][j+1][k] - p : 0.0;
+                        const double dTm = water(i,j-1,k) ? p - m.p_dyn.x[i][j-1][k] : 0.0;
+                        const double dPp = water(i,j,k+1) ? m.p_dyn.x[i][j][k+1] - p : 0.0;
+                        const double dPm = water(i,j,k-1) ? p - m.p_dyn.x[i][j][k-1] : 0.0;
+                        m.u.x[i][j][k] -= cr * (dRp + dRm);
+                        m.v.x[i][j][k] -= ct * (dTp + dTm);
+                        m.w.x[i][j][k] -= cp * (dPp + dPm);
+                    }
+                }
+            }
+            return;
+        }
         #pragma omp parallel for collapse(2) schedule(static)
         for (int i = 1; i < m.im-1; i++) {
             for (int j = 1; j < m.jm-1; j++) {
