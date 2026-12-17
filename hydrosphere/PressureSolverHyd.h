@@ -676,6 +676,9 @@ public:
         // Step 1), and the converged projection is I - A^T P A with P an orthogonal projector and |A| <= 1: it can
         // only remove kinetic energy. The radial weights are those of the transpose on the stretched grid
         // (face spacing hp over the cell's hs), so exp_rm * (dp_hi + dp_lo) / hs.
+        // A component with land on BOTH sides is set to 0 (no normal flow), as the face average did: neither the
+        // source nor the correction can see it, and left alone it built up in the seafloor trenches (output_pcc:
+        // 67 cm/s into rock, 1 % of the KE). Zeroing it can also only remove energy.
         static const bool cell_corr = knob::on(knob::HYD_PROJ_CELL_CORR);
         if (cell_corr) {
             #pragma omp parallel for collapse(2) schedule(static)
@@ -689,16 +692,19 @@ public:
                     for (int k = 1; k < m.km-1; k++) {
                         if (!water(i, j, k)) continue;
                         const double p = m.p_dyn.x[i][j][k];
+                        const bool wRp = water(i+1,j,k), wRm = water(i-1,j,k);
+                        const bool wTp = water(i,j+1,k), wTm = water(i,j-1,k);
+                        const bool wPp = water(i,j,k+1), wPm = water(i,j,k-1);
                         // pressure steps across the two faces of each direction, 0 through a land face
-                        const double dRp = water(i+1,j,k) ? m.p_dyn.x[i+1][j][k] - p : 0.0;
-                        const double dRm = water(i-1,j,k) ? p - m.p_dyn.x[i-1][j][k] : 0.0;
-                        const double dTp = water(i,j+1,k) ? m.p_dyn.x[i][j+1][k] - p : 0.0;
-                        const double dTm = water(i,j-1,k) ? p - m.p_dyn.x[i][j-1][k] : 0.0;
-                        const double dPp = water(i,j,k+1) ? m.p_dyn.x[i][j][k+1] - p : 0.0;
-                        const double dPm = water(i,j,k-1) ? p - m.p_dyn.x[i][j][k-1] : 0.0;
-                        m.u.x[i][j][k] -= cr * (dRp + dRm);
-                        m.v.x[i][j][k] -= ct * (dTp + dTm);
-                        m.w.x[i][j][k] -= cp * (dPp + dPm);
+                        const double dRp = wRp ? m.p_dyn.x[i+1][j][k] - p : 0.0;
+                        const double dRm = wRm ? p - m.p_dyn.x[i-1][j][k] : 0.0;
+                        const double dTp = wTp ? m.p_dyn.x[i][j+1][k] - p : 0.0;
+                        const double dTm = wTm ? p - m.p_dyn.x[i][j-1][k] : 0.0;
+                        const double dPp = wPp ? m.p_dyn.x[i][j][k+1] - p : 0.0;
+                        const double dPm = wPm ? p - m.p_dyn.x[i][j][k-1] : 0.0;
+                        if (wRp || wRm) m.u.x[i][j][k] -= cr * (dRp + dRm); else m.u.x[i][j][k] = 0.0;
+                        if (wTp || wTm) m.v.x[i][j][k] -= ct * (dTp + dTm); else m.v.x[i][j][k] = 0.0;
+                        if (wPp || wPm) m.w.x[i][j][k] -= cp * (dPp + dPm); else m.w.x[i][j][k] = 0.0;
                     }
                 }
             }

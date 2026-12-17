@@ -2,11 +2,14 @@
 # 2026-12-17 (user): does keeping the cell velocity in the projection (HYD_PROJ_CELL_CORR=1) hold the conveyor's
 # currents, and does the deep blow-up cured by dd5f2eb (N Pole ~600, 52S ~1150) come back? Deep, -O2 cli/pcc_hyd,
 # 12 threads, HYD_THC_ANALYTIC=1 = the IC of tb4a/tb4b, the knob-off control (300 / 600). Fresh 0 -> 1600.
+# T=pcc2: the same run with the trench-cell repair (component with land on both sides = 0), cli/pcc2_hyd. EXPECTED:
+# no flow into rock in those cells; shows how much of the deep rise and of the downward flow (pcc: 6.0 -> 7.8 mm/s
+# over 600-1600) came from them. Boundary currents at 1600 about as pcc (Gulf Stream 42, Agulhas 40 %).
 # PRE-REGISTERED: (1) stable to 1600: no NaN, max |u| not growing after 600, KE drift falling;
 #   (2) at 300 the Gulf Stream and Agulhas keep clearly more than the control's 16 / 6 % of prescribed. The
 #   Undercurrent and Pacific bottom water are NOT expected to change (averaging alone does not touch them).
 set -u; H=$(cd "$(dirname "$0")" && pwd); cd "${ATOM_RUN_DIR:-$H}"
-W=output_twctl/0Ma_smooth_Transfer_Atm_600.vwtp; B=../cli/pcc_hyd; t=pcc
+W=output_twctl/0Ma_smooth_Transfer_Atm_600.vwtp; t=${T:-pcc}; B=../cli/${t}_hyd
 [ -e output_$t ] && { echo "output_$t exists"; exit 1; }
 mkdir output_$t; cp $W output_$t/
 sed -e "s#output_tb4a/#output_$t/#" -e "s#<nm>300<#<nm>1600<#" -e "s#<checkpoint>50<#<checkpoint>100<#" config_tb4a.xml > config_$t.xml
