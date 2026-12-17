@@ -183,7 +183,10 @@ public:
         // silently skip exactly that dump if it were ever taken at total_iter_count == 0.
         //
         // So the parameter stays, unused, matching the atmosphere's signature. Do not "fix" it.
-        m.paraview_vtk_radial(bathymetry_name, m.im - 2, m.total_iter_count);
+        // Radial slice at the surface level im-1 only (2026-12-17, user: drop the im-2 = i=39 print). With
+        // HYD_TOP_VEL_BC=1 (default) the lid's v, w are set to im-2's in BC_Hyd; in the written field (deep, iteration
+        // 300, output_tb3a) they agree in 94 % of water cells and differ only poleward of 30 deg (probably the polar
+        // zonal filter acting after the BC; not checked). t at im-1 is the pinned SST.
         m.paraview_vtk_radial(bathymetry_name, m.im - 1, m.total_iter_count);
 
         int j_longal = 75;
