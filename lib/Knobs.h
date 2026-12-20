@@ -236,8 +236,10 @@ enum Kind { Result, Diag };   // Diag = print, dump or output cadence only; cann
     X(HYD_NUE_GRAD, "0.0", Result, 'R', "off; would inherit the broken metric") \
     X(HYD_PHYDRO_SALT, "0", Result, 'R', "pair") \
     X(HYD_PROJ_CELL_CORR, "0", Result, 'R', "project_velocity Step 4 (2026-12-17, user, THC-DECAY): 1 = keep the cell velocity and subtract only the averaged pressure correction of its two faces (transpose of the source averaging, half weight beside land; a component with land on both sides = 0); 0 = replace the cell by the average of its two faces, a 1-2-1 smoothing every 2 iterations that alone reproduces the loss of the conveyor's boundary currents") \
+    X(HYD_PROJ_SEAM_PERIODIC, "0", Result, 'R', "project_velocity across 0/360 deg (2026-12-19, user, THC-DECAY): 1 = solve and correct the seam meridian k = 0 as an ordinary cell between km-2 and 1; 0 = its pressure is copied from k = 1, so no pressure step forms across the seam") \
     X(HYD_RESTART_KEEP, "", Diag, 'I', "=all keeps every periodic ocean restart file (default: only the latest)") \
     X(HYD_RUN_NEUMANN, "1", Result, 'F', "default 1 since 09-30, with METRIC_RADIUS") \
+    X(HYD_SEAM_WATER_AVG, "0", Result, 'R', "bcPhi, t and c of the seam meridian (2026-12-19, user, THC-DECAY): 1 = average water neighbours only (land on one side: copy the water side); 0 = plain average, which halves the salinity beside a coast because land carries 0") \
     X(HYD_SFC_FLUX, "0.0", Result, 'R', "unmeasured")
 
 enum Id : int {

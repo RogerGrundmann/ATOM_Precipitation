@@ -189,6 +189,7 @@ public:
             &m.CentrifugalForce, &m.PresGradForce
         };
         constexpr int n_avg = sizeof(fields_avg) / sizeof(fields_avg[0]);
+        static const bool water_avg = knob::on(knob::HYD_SEAM_WATER_AVG);
 
         // HYD_SEAM_PERIODIC=<0|1>, DEFAULT 1 SINCE 2026-09-28 (written the same day default 0), at the user's
         // instruction: sp_ship (knob on, second order elsewhere) = the first-order run to 6 digits in max|u| and to
@@ -209,11 +210,25 @@ public:
         #pragma omp parallel for schedule(static)
         for (int i = 0; i < m.im; i++) {
             for (int j = 0; j < m.jm; j++) {
+                const double t_own = m.t.x[i][j][0], c_own = m.c.x[i][j][0];
                 for (int f = 0; f < n_avg; f++) {
                     double** xij = fields_avg[f]->x[i];
                     double v0   = xij[j][1];
                     double vend = xij[j][m.km-2];
                     xij[j][0] = xij[j][m.km-1] = 0.5 * (v0 + vend);
+                }
+                // HYD_SEAM_WATER_AVG=1 (2026-12-19, user, default 0 = the plain average above): temperature and salinity of a
+                // seam WATER cell come from its water neighbours only. Land carries salinity 0, so beside a coast the
+                // plain average halves it (5N: 17.4 psu next to 34.7, density 1030 against 1044), and the density
+                // pressure force drives the cell beside it (pcbd1, 3.4 m/s at 600). Land on both sides: own value kept.
+                // Velocity is left alone: there the half value beside land is a wall effect, not an error.
+                if (water_avg && is_water(m.h, i, j, 0)) {
+                    const bool wE = is_water(m.h, i, j, 1), wW = is_water(m.h, i, j, m.km-2);
+                    if (!(wE && wW)) {
+                        const int ks = wE ? 1 : m.km-2;
+                        m.t.x[i][j][0] = m.t.x[i][j][m.km-1] = (wE || wW) ? m.t.x[i][j][ks] : t_own;
+                        m.c.x[i][j][0] = m.c.x[i][j][m.km-1] = (wE || wW) ? m.c.x[i][j][ks] : c_own;
+                    }
                 }
             }
         }

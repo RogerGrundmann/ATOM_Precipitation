@@ -524,6 +524,16 @@ public:
 
         auto water = [&](int i, int j, int k){ return is_water(m.h, i, j, k); };
 
+        // HYD_PROJ_SEAM_PERIODIC=1 (2026-12-19, user, default 0 = shipped): k = 0 and k = km-1 are ONE meridian, with
+        // neighbours km-2 and 1. Shipped, that cell is not solved: its pressure is a copy of k = 1 (and km-1 of km-2),
+        // so no pressure step forms across the seam although Step 1 counts the faces there as open, and the flow
+        // into a coast beside the seam meets no back-pressure (pcbd1-4: 13 m/s at 5N 1E). With the knob k = 0 is solved
+        // and corrected like any other cell and k = km-1 is its copy. km_/kp_ are the plain k-1 / k+1 when off.
+        static const bool seam = knob::on(knob::HYD_PROJ_SEAM_PERIODIC);
+        const int k_lo = seam ? 0 : 1;
+        auto km_ = [&](int k){ return (seam && k == 0)      ? m.km-2 : k-1; };
+        auto kp_ = [&](int k){ return (seam && k == m.km-2) ? 0      : k+1; };
+
         // ---- Step 1: source = face-average divergence of the current velocity,
         // with no-flux masking through land faces. Stored in aux_u; p_dyn zeroed.
         #pragma omp parallel for collapse(2) schedule(static)
@@ -542,15 +552,16 @@ public:
                 const double inv_rmsinthe = 1.0 / (rh * sinthe_tab[j]);
                 const double hs_r         = m.rad.z[i+1] - m.rad.z[i-1];
                 const double two_over_hs  = 2.0 / hs_r;
-                for (int k = 1; k < m.km-1; k++) {
+                for (int k = k_lo; k < m.km-1; k++) {
+                    const int kW = km_(k), kE = kp_(k);
                     if (!water(i, j, k)) { m.aux_u.x[i][j][k] = 0.0; continue; }
                     // intermediate face fluxes (0 through a land face)
                     const double ufRp = water(i+1,j,k) ? 0.5*(m.u.x[i][j][k]+m.u.x[i+1][j][k]) : 0.0;
                     const double ufRm = water(i-1,j,k) ? 0.5*(m.u.x[i-1][j][k]+m.u.x[i][j][k]) : 0.0;
                     const double ufTp = water(i,j+1,k) ? 0.5*(m.v.x[i][j][k]+m.v.x[i][j+1][k]) : 0.0;
                     const double ufTm = water(i,j-1,k) ? 0.5*(m.v.x[i][j-1][k]+m.v.x[i][j][k]) : 0.0;
-                    const double ufPp = water(i,j,k+1) ? 0.5*(m.w.x[i][j][k]+m.w.x[i][j][k+1]) : 0.0;
-                    const double ufPm = water(i,j,k-1) ? 0.5*(m.w.x[i][j][k-1]+m.w.x[i][j][k]) : 0.0;
+                    const double ufPp = water(i,j,kE) ? 0.5*(m.w.x[i][j][k]+m.w.x[i][j][kE]) : 0.0;
+                    const double ufPm = water(i,j,kW) ? 0.5*(m.w.x[i][j][kW]+m.w.x[i][j][k]) : 0.0;
                     m.aux_u.x[i][j][k] = exp_rm       * two_over_hs * (ufRp - ufRm)
                                        + inv_rm       * inv_dthe    * (ufTp - ufTm)
                                        + inv_rmsinthe * inv_dphi    * (ufPp - ufPm);
@@ -572,20 +583,21 @@ public:
                     const double inv_rm2sinthe2 = inv_rm2 / (sinthe_tab[j] * sinthe_tab[j]);
                     const double cT = inv_rm2 * inv_dthe2;
                     const double cP = inv_rm2sinthe2 * inv_dphi2;
-                    for (int k = 1; k < m.km-1; k++) {
+                    for (int k = k_lo; k < m.km-1; k++) {
+                        const int kW = km_(k), kE = kp_(k);
                         if (!water(i, j, k)) continue;
                         const double aRm = water(i-1,j,k) ? exp_2_rm * m.rc2m[i] : 0.0;
                         const double aRp = water(i+1,j,k) ? exp_2_rm * m.rc2p[i] : 0.0;
                         const double aTm = water(i,j-1,k) ? cT : 0.0;
                         const double aTp = water(i,j+1,k) ? cT : 0.0;
-                        const double aPm = water(i,j,k-1) ? cP : 0.0;
-                        const double aPp = water(i,j,k+1) ? cP : 0.0;
+                        const double aPm = water(i,j,kW) ? cP : 0.0;
+                        const double aPp = water(i,j,kE) ? cP : 0.0;
                         const double diag = aRm + aRp + aTm + aTp + aPm + aPp;
                         if (diag <= 0.0) continue;
                         m.p_dyn.x[i][j][k] =
                             ( aRm*m.p_dyn.x[i-1][j][k] + aRp*m.p_dyn.x[i+1][j][k]
                             + aTm*m.p_dyn.x[i][j-1][k] + aTp*m.p_dyn.x[i][j+1][k]
-                            + aPm*m.p_dyn.x[i][j][k-1] + aPp*m.p_dyn.x[i][j][k+1]
+                            + aPm*m.p_dyn.x[i][j][kW] + aPp*m.p_dyn.x[i][j][kE]
                             - m.aux_u.x[i][j][k] ) / diag;
                     }
                 }
@@ -606,6 +618,7 @@ public:
             #pragma omp parallel for collapse(2)
             for (int i = 0; i < m.im; i++)
                 for (int j = 0; j < m.jm; j++) {
+                    if (seam) { m.p_dyn.x[i][j][m.km-1] = m.p_dyn.x[i][j][0]; continue; }
                     m.p_dyn.x[i][j][0]      = m.p_dyn.x[i][j][1];
                     m.p_dyn.x[i][j][m.km-1] = m.p_dyn.x[i][j][m.km-2];
                 }
@@ -640,6 +653,7 @@ public:
                             - inv_rmsinthe*(m.p_dyn.x[i][j][k+1]-m.p_dyn.x[i][j][k])*inv_dphi;
                     else m.wf.x[i][j][k] = 0.0;
                 }
+                if (seam) m.wf.x[i][j][m.km-1] = m.wf.x[i][j][0];   // the face east of the seam meridian
             }
         }
 
@@ -679,6 +693,16 @@ public:
         // A component with land on BOTH sides is set to 0 (no normal flow), as the face average did: neither the
         // source nor the correction can see it, and left alone it built up in the seafloor trenches (output_pcc:
         // 67 cm/s into rock, 1 % of the KE). Zeroing it can also only remove energy.
+        auto copy_seam = [&](){   // k = km-1 is k = 0
+            #pragma omp parallel for collapse(2) schedule(static)
+            for (int i = 1; i < m.im-1; i++)
+                for (int j = 1; j < m.jm-1; j++) {
+                    if (!water(i, j, 0)) continue;
+                    m.u.x[i][j][m.km-1] = m.u.x[i][j][0];
+                    m.v.x[i][j][m.km-1] = m.v.x[i][j][0];
+                    m.w.x[i][j][m.km-1] = m.w.x[i][j][0];
+                }
+        };
         static const bool cell_corr = knob::on(knob::HYD_PROJ_CELL_CORR);
         if (cell_corr) {
             #pragma omp parallel for collapse(2) schedule(static)
@@ -689,38 +713,42 @@ public:
                     const double cr = 1.0 / ((rm + 1.0) * (m.rad.z[i+1] - m.rad.z[i-1]));
                     const double ct = 0.5 * inv_dthe / rh;
                     const double cp = 0.5 * inv_dphi / (rh * sinthe_tab[j]);
-                    for (int k = 1; k < m.km-1; k++) {
+                    for (int k = k_lo; k < m.km-1; k++) {
+                        const int kW = km_(k), kE = kp_(k);
                         if (!water(i, j, k)) continue;
                         const double p = m.p_dyn.x[i][j][k];
                         const bool wRp = water(i+1,j,k), wRm = water(i-1,j,k);
                         const bool wTp = water(i,j+1,k), wTm = water(i,j-1,k);
-                        const bool wPp = water(i,j,k+1), wPm = water(i,j,k-1);
+                        const bool wPp = water(i,j,kE), wPm = water(i,j,kW);
                         // pressure steps across the two faces of each direction, 0 through a land face
                         const double dRp = wRp ? m.p_dyn.x[i+1][j][k] - p : 0.0;
                         const double dRm = wRm ? p - m.p_dyn.x[i-1][j][k] : 0.0;
                         const double dTp = wTp ? m.p_dyn.x[i][j+1][k] - p : 0.0;
                         const double dTm = wTm ? p - m.p_dyn.x[i][j-1][k] : 0.0;
-                        const double dPp = wPp ? m.p_dyn.x[i][j][k+1] - p : 0.0;
-                        const double dPm = wPm ? p - m.p_dyn.x[i][j][k-1] : 0.0;
+                        const double dPp = wPp ? m.p_dyn.x[i][j][kE] - p : 0.0;
+                        const double dPm = wPm ? p - m.p_dyn.x[i][j][kW] : 0.0;
                         if (wRp || wRm) m.u.x[i][j][k] -= cr * (dRp + dRm); else m.u.x[i][j][k] = 0.0;
                         if (wTp || wTm) m.v.x[i][j][k] -= ct * (dTp + dTm); else m.v.x[i][j][k] = 0.0;
                         if (wPp || wPm) m.w.x[i][j][k] -= cp * (dPp + dPm); else m.w.x[i][j][k] = 0.0;
                     }
                 }
             }
+            if (seam) copy_seam();
             return;
         }
         #pragma omp parallel for collapse(2) schedule(static)
         for (int i = 1; i < m.im-1; i++) {
             for (int j = 1; j < m.jm-1; j++) {
-                for (int k = 1; k < m.km-1; k++) {
+                for (int k = k_lo; k < m.km-1; k++) {
+                    const int kW = km_(k);
                     if (!water(i, j, k)) continue;
                     m.u.x[i][j][k] = 0.5 * (m.uf.x[i-1][j][k] + m.uf.x[i][j][k]);
                     m.v.x[i][j][k] = 0.5 * (m.vf.x[i][j-1][k] + m.vf.x[i][j][k]);
-                    m.w.x[i][j][k] = 0.5 * (m.wf.x[i][j][k-1] + m.wf.x[i][j][k]);
+                    m.w.x[i][j][k] = 0.5 * (m.wf.x[i][j][kW] + m.wf.x[i][j][k]);
                 }
             }
         }
+        if (seam) copy_seam();
     }
 
     // ------------------------------------------------------------------------
