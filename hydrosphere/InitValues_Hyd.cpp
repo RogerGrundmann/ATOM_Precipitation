@@ -1144,13 +1144,33 @@ void cHydrosphereModel::initSalinity() {
 
     const double c_floor_nd = 34.7 / c_35 + c_paleo_nd;                       // [non-dim] floor anchor
 
+    // HYD_SAL_SURF_FADE=<metres> (2026-12-21, user, THC-DECAY; default 0 = the profile below, linear in the level
+    // INDEX). With the sinh-stretched levels, index-linear is not depth-linear: at 6000 m the weight of the surface
+    // value is still 0.85 at 500 m and 0.72 at 1 km. A value D > 0 fades it by real depth instead, cosine-shaped,
+    // to zero at D; below D the column holds the deep value.
+    const double fade_m = knob::real(knob::HYD_SAL_SURF_FADE);
+    std::vector<double> w_surf(im);                                           // weight of the surface value, 0..1
+    for (int i = 0; i < im; i++) {
+        w_surf[i] = (double)i / (double)i_max;                                // 0 = floor, 1 = surface
+        if (fade_m > 0.0) {
+            const double z = (rad.z[i_max] - rad.z[i]) * L_hyd;               // depth [m]
+            w_surf[i] = (z < fade_m) ? 0.5 * (1.0 + std::cos(M_PI * z / fade_m)) : 0.0;
+        }
+    }
+    if (fade_m > 0.0) {
+        printf("       HYD_SAL_SURF_FADE = %.1f m: weight of the surface salinity by depth:", fade_m);
+        for (int i = i_max; i >= 0; i -= 3)
+            printf(" %.0fm %.2f", (rad.z[i_max] - rad.z[i]) * L_hyd, w_surf[i]);
+        printf("\n");
+    }
+
     #pragma omp parallel for collapse(2)
     for (int k = 0; k < km; k++) {
         for (int j = 0; j < jm; j++) {
             const double c_surf = c.x[i_max][j][k];
 
             for (int i = 0; i < im; i++) {
-                const double s = (double)i / (double)i_max;                   // 0 = floor, 1 = surface
+                const double s = w_surf[i];
                 c.x[i][j][k]  = c_floor_nd * (1.0 - s) + c_surf * s;
 
                 if (c.x[i][j][k] >= SAL_MAX_PSU / c_35)  c.x[i][j][k] = SAL_MAX_PSU / c_35;

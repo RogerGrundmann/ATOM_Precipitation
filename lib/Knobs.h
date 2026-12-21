@@ -239,6 +239,7 @@ enum Kind { Result, Diag };   // Diag = print, dump or output cadence only; cann
     X(HYD_PROJ_SEAM_PERIODIC, "0", Result, 'R', "project_velocity across 0/360 deg (2026-12-19, user, THC-DECAY): 1 = solve and correct the seam meridian k = 0 as an ordinary cell between km-2 and 1; 0 = its pressure is copied from k = 1, so no pressure step forms across the seam") \
     X(HYD_RESTART_KEEP, "", Diag, 'I', "=all keeps every periodic ocean restart file (default: only the latest)") \
     X(HYD_RUN_NEUMANN, "1", Result, 'F', "default 1 since 09-30, with METRIC_RADIUS") \
+    X(HYD_SAL_SURF_FADE, "0.0", Result, 'R', "salinity start field, depth in metres over which the surface signal fades out (2026-12-21, user, THC-DECAY): S = 34.7 + (S_surf - 34.7) * (1 + cos(pi z / D)) / 2 above z = D, 34.7 psu (+ paleo offset) below. 0 = shipped: linear in the level INDEX from surface to floor, which on the stretched deep grid leaves 85 % of the surface signal at 500 m and 72 % at 1 km, so river plumes make density steps at depth. Acts from scratch only (a restart overwrites the salinity)") \
     X(HYD_SEAM_WATER_AVG, "0", Result, 'R', "bcPhi, t and c of the seam meridian (2026-12-19, user, THC-DECAY): 1 = average water neighbours only (land on one side: copy the water side); 0 = plain average, which halves the salinity beside a coast because land carries 0") \
     X(HYD_SFC_FLUX, "0.0", Result, 'R', "unmeasured")
 
