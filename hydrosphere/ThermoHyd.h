@@ -100,6 +100,16 @@ public:
         // ==================================================================
         static const bool phydro_salt = [](){
             return knob::on(knob::HYD_PHYDRO_SALT); }();
+        // HYD_PHYDRO_DZ (2026-12-22, user, OCN-PHYDRO-DZ; default 0 = the uniform step below). step_m = L_hyd/(im-1) is
+        // the layer thickness of a UNIFORM grid, but the levels are sinh-stretched (deep: 82.75 m at the top, ~300 m at
+        // the floor), so the shipped integral gives 83 m of water the weight of 150 m (p_hydro = 16 bar there) and the
+        // Gill density the depth (im-1-i)*step instead of the level's own. Offline (pcbf2..4, thcchk_tools/pforce.py)
+        // the p_hydro gradient drives 65-75 % of the coastal-jet acceleration and the true thickness cuts it to 0.56x.
+        // 1 = real thickness (rad.z[i+1]-rad.z[i])*L_hyd and real depth (rad.z[im-1]-rad.z[i])*L_hyd. Off: the shipped
+        // expressions verbatim. Not changed here: the thermal-wind IC inversion (HYD_THC_TW, InitValues_Hyd.cpp) still
+        // assumes the uniform step.
+        static const bool phydro_dz = [](){
+            return knob::on(knob::HYD_PHYDRO_DZ); }();
 
         double p_sum = 0.0, w_sum = 0.0, p_max = 0.0;   // print-only, over fluid cells
         long   n_fresh = 0;                             // cells rejected by the plausibility floor
@@ -138,6 +148,11 @@ public:
                         else n_fresh++;
                     }
 
+                    if (phydro_dz)
+                        m.p_hydro.x[i][j][k] =                          // [bar], real layer thickness
+                            m.p_hydro.x[i+1][j][k]
+                            + rho_col * m.g * (m.rad.z[i+1] - m.rad.z[i]) * m.L_hyd / 100000.0;
+                    else
                     m.p_hydro.x[i][j][k] =                              // hydrostatic pressure in [bar]
                         m.p_hydro.x[i+1][j][k]
                         + rho_col * m.g * step_m / 100000.0;
@@ -156,6 +171,7 @@ public:
                                 - m.p_hydro.x[i+1][j][k]) / E_water * 1e5);
 
                     double p_km      = d_i * step_km;                   // depth in [km]
+                    if (phydro_dz) p_km = (m.rad.z[m.im-1] - m.rad.z[i]) * m.L_hyd / 1000.0;
                     double C_p       = 999.83 + 5.053 * p_km - 0.048 * p_km * p_km;
                     double beta_p    = 0.808 - 0.0085 * p_km;
                     double alfa_t_p  = 0.0708 * (1.0 + 0.351 * p_km
@@ -181,6 +197,7 @@ public:
              << "   cos-lat mean over fluid cells below the surface = " << fixed << setprecision(4)
              << (w_sum > 0.0 ? p_sum / w_sum : 0.0) << " bar"
              << "   max = " << p_max << " bar"
+             << (phydro_dz ? "   [HYD_PHYDRO_DZ: real layer thickness]" : "")
              << (phydro_salt ? "   fresh cells rejected: " : "") ;
         if (phydro_salt) cout << n_fresh;
         cout << endl;
