@@ -169,6 +169,7 @@ switches until decided, D = 18 stay as diagnostic switches.
 | `HYD_A_H_BIHARM` | `hydrosphere/HydHorizViscosity.h:47` | F | `1.0e19` | default 1.0e19 since 09-30 (OCN-METRIC, om_b1e19: noise 0.515, radial u 2400x below shipped; 3e19 ran away) |
 | `HYD_A_H_BIHARM_SCALED` | `hydrosphere/HydHorizViscosity.h:54` | F | `1` | default 1 since 09-30 (sin^4 scaling; unscaled 3e18 NaN'd at the pole with floor 0.26) |
 | `HYD_BAROCLINIC_PGF` | `hydrosphere/RHS_Hyd_Turb.cpp:969` | 2 | `0.0` | pair with PHYDRO_SALT; HYDRO_SPLIT may supersede |
+| `HYD_BCL_COAST_MEAN` | `hydrosphere/HydBclMean.h` | 3 | `0.0` | 2026-12-23 (user): removes the column mean of the baroclinic force beside land; under test |
 | `HYD_BC_DRAG` | `hydrosphere/PressureSolverHyd.h:1067` | 1 | **missing** | numerical, not physical -- NOT IN BANNER |
 | `HYD_BUOY_CONSISTENT` | `hydrosphere/HydBuoyancy.h:51` | 2 | `0.0` | radial runaway; HYDRO_SPLIT |
 | `HYD_METRIC_RADIUS` | `hydrosphere/cHydrosphereModel.cpp:475` | F | `6370` | default 6370 km since 09-30 (user); profile stays bottom-intensified (structural, OCN-PROF) |

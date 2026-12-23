@@ -13,6 +13,7 @@
 #include "HydHorizViscosity.h"
 #include "HydBuoyancy.h"
 #include "HydKEJet.h"
+#include "HydBclMean.h"
 #include "Utils.h"
 
 using namespace std;
@@ -1015,6 +1016,11 @@ void cHydrosphereModel::RHS_Hydrosphere_Turb(int i, int j, int k, const CellGeom
         // every other 1/sin in this file takes.
         bcl_the = eu * (pTp - pTm) * inv_2dthe;
         bcl_phi = eu * (pPp - pPm) * inv_2dphi / sinthe;
+
+        if(HydBclMean::strength() != 0.0){             // HYD_BCL_COAST_MEAN, filled before the RK4 sweep
+            bcl_the -= HydBclMean::sub_the[HydBclMean::idx(j, k)];
+            bcl_phi -= HydBclMean::sub_phi[HydBclMean::idx(j, k)];
+        }
 
         if(!AtomUtils::is_finite_safe(bcl_the)) bcl_the = 0.0;
         if(!AtomUtils::is_finite_safe(bcl_phi)) bcl_phi = 0.0;

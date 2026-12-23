@@ -7,6 +7,7 @@
 #include "HydHorizViscosity.h"
 #include "HydTAttrib.h"
 #include "HydBuoyancy.h"
+#include "HydBclMean.h"
 
 #include <cstdint>
 #include <cstring>
@@ -56,6 +57,46 @@ void cHydrosphereModel::solveRungeKutta_Hydrosphere_Turb(){
         sinthe_tbl[j] = sin(the.z[j]);
         if (sinthe_tbl[j] < hydMetricSinFloor()) sinthe_tbl[j] = hydMetricSinFloor();   // HYD_METRIC_SIN_FLOOR, default 0.26
         costhe_tbl[j] = cos(the.z[j]);
+    }
+
+    // HYD_BCL_COAST_MEAN (HydBclMean.h): (1 - split weight) * column mean of the baroclinic force, over the levels RK4
+    // integrates. p_hydro is constant through the sweep, so one pass per iteration is exact. The differences and the
+    // constant are the RHS's own (bcl_the / bcl_phi in RHS_Hyd_Turb.cpp) -- keep the two in step.
+    static const double bcl_pgf_mean = knob::real(knob::HYD_BAROCLINIC_PGF);
+    if (HydBclMean::strength() != 0.0 && bcl_pgf_mean != 0.0) {
+        HydBclMean::s_km = km;
+        HydBclMean::sub_the.assign(static_cast<std::size_t>(jm) * km, 0.0);
+        HydBclMean::sub_phi.assign(static_cast<std::size_t>(jm) * km, 0.0);
+        const double eu = bcl_pgf_mean * 1.0e5 * L_hyd / (r_0_water * u_0 * u_0 * r_Earth * 1.0e3);
+        long n_col = 0; double sub_max = 0.0;
+        #pragma omp parallel for collapse(2) schedule(static) reduction(+:n_col) reduction(max:sub_max)
+        for (int j = 1; j < jm-1; j++) {
+            for (int k = 1; k < km-1; k++) {
+                if (!AtomUtils::is_water(h, im-2, j, k)) continue;
+                const double w = 1.0 - HydBclMean::coastWeight(h, im-2, j, k, jm, km);
+                if (w <= 0.0) continue;
+                double st = 0.0, sp = 0.0, sz = 0.0;
+                for (int i = 1; i < im-1; i++) {
+                    if (!AtomUtils::is_water(h, i, j, k)) continue;
+                    const double pC  = p_hydro.x[i][j][k];
+                    const double pTp = AtomUtils::is_land(h,i,j+1,k) ? pC : p_hydro.x[i][j+1][k];
+                    const double pTm = AtomUtils::is_land(h,i,j-1,k) ? pC : p_hydro.x[i][j-1][k];
+                    const double pPp = AtomUtils::is_land(h,i,j,k+1) ? pC : p_hydro.x[i][j][k+1];
+                    const double pPm = AtomUtils::is_land(h,i,j,k-1) ? pC : p_hydro.x[i][j][k-1];
+                    const double dz  = 0.5 * (rad.z[i+1] - rad.z[i-1]);
+                    st += dz * eu * (pTp - pTm) * inv_2dthe;
+                    sp += dz * eu * (pPp - pPm) * inv_2dphi / sinthe_tbl[j];
+                    sz += dz;
+                }
+                if (sz <= 0.0) continue;
+                const double f = HydBclMean::strength() * w / sz;
+                HydBclMean::sub_the[HydBclMean::idx(j,k)] = f * st;
+                HydBclMean::sub_phi[HydBclMean::idx(j,k)] = f * sp;
+                n_col++; sub_max = std::max(sub_max, std::hypot(f * st, f * sp));
+            }
+        }
+        cout << "      OGCM: HYD_BCL_COAST_MEAN " << HydBclMean::strength() << ": column mean removed in " << n_col
+             << " columns, largest " << sub_max * u_0 * u_0 / L_hyd * 1.0e6 << "e-6 m/s2" << endl;
     }
 
     // ==================================================================================

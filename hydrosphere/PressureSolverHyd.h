@@ -3,6 +3,7 @@
 #include "Knobs.h"
 #include "cHydrosphereModel.h"
 #include "Utils.h"
+#include "HydBclMean.h"
 
 #include <vector>
 #include <cstdlib>
@@ -1014,8 +1015,7 @@ public:
         double ramp = std::min(1.0, (double)m.total_iter_count / (double)N_ramp);
         if (split_s != 1.0) ramp *= split_s;
         if (ramp <= 0.0) return;
-        const int km = m.km, Kp = km - 1, isurf = m.im - 2;
-        auto kper = [&](int k){ k %= Kp; if (k < 0) k += Kp; return k; };
+        const int km = m.km, isurf = m.im - 2;
         #pragma omp parallel for collapse(2) schedule(static)
         for (int j = 1; j < m.jm-1; j++) {
             for (int k = 0; k < km; k++) {
@@ -1040,16 +1040,7 @@ public:
                 // (EkmanPumping = div of the surface velocity, ThermoHyd). So fade
                 // u_bt smoothly to zero: weight 0 at a land-adjacent column, ->1 at
                 // >=N_taper cells from land (Chebyshev distance).
-                const int N_taper = 3;
-                int dmin = N_taper + 1;
-                for (int dj=-N_taper; dj<=N_taper; ++dj)
-                    for (int dk=-N_taper; dk<=N_taper; ++dk){
-                        int jj=j+dj;
-                        bool land = (jj<0||jj>=m.jm) || !is_water(m.h, isurf, jj, kper(k+dk));
-                        if (land){ int d=std::max(std::abs(dj),std::abs(dk)); if(d<dmin)dmin=d; }
-                    }
-                double cw = std::min(1.0, std::max(0.0, (double)(dmin-1)/N_taper));
-                cw = cw*cw*(3.0-2.0*cw);                 // smoothstep
+                const double cw = HydBclMean::coastWeight(m.h, isurf, j, k, m.jm, km);   // shared with HYD_BCL_COAST_MEAN
                 if (cw <= 0.0) continue;
                 const double dv = ramp * cw * (m.v_bt.y[j][k] - mv / c);
                 const double dw = ramp * cw * (m.w_bt.y[j][k] - mw / c);
