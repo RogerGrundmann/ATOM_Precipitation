@@ -173,6 +173,7 @@ switches until decided, D = 18 stay as diagnostic switches.
 | `HYD_BUOY_CONSISTENT` | `hydrosphere/HydBuoyancy.h:51` | 2 | `0.0` | radial runaway; HYDRO_SPLIT |
 | `HYD_METRIC_RADIUS` | `hydrosphere/cHydrosphereModel.cpp:475` | F | `6370` | default 6370 km since 09-30 (user); profile stays bottom-intensified (structural, OCN-PROF) |
 | `HYD_NUE_GRAD` | `hydrosphere/RHS_Hyd_Turb.cpp:654` | 1 | **missing** | off; would inherit the broken metric -- NOT IN BANNER |
+| `HYD_PHYDRO_DZ` | `hydrosphere/ThermoHyd.h:112` | 1 | `1` | default 1 since 2026-12-23 (user): real layer thickness in p_hydro; 0 = uniform step |
 | `HYD_PHYDRO_SALT` | `hydrosphere/ThermoHyd.h:101` | 1 | `0` | pair |
 | `HYD_RUN_NEUMANN` | `hydrosphere/PressureSolverHyd.h:39` | F | `1` | default 1 since 09-30, with METRIC_RADIUS |
 | `HYD_SFC_FLUX` | `hydrosphere/RHS_Hyd_Turb.cpp:1111` | 2 | `0` | unmeasured |

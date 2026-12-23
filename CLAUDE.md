@@ -202,6 +202,19 @@ upper profile within 3 %.** Deep (`ca_bf`, 300): seafloor 28.6 -> 35.1 psu, stat
 -O0 byte check both directions (`run_vbf.sh`): 26/26 shallow each way, 19/19 deep, control 22 differ.
 `HYD_BATHY_FILTER_FIX=0` restores the old branch. **Every ocean run before this date carries the artefact.**
 
+## ⭐ THE OCEAN'S `p_hydro` USES THE REAL LAYER THICKNESS SINCE 2026-12-23 (`HYD_PHYDRO_DZ` default 1, user)
+
+`ThermoHyd` integrated `p_hydro` with a uniform step `L_hyd/(im-1)` (150 m deep, 5 m shallow) on the sinh-stretched
+grid, and gave the Gill density the matching uniform depth; the top deep layer is 82.75 m. Near-surface density steps
+were over-weighted ~1.8x, and with `HYD_PHYDRO_SALT` + `HYD_BAROCLINIC_PGF` so was the force driving the coastal jets.
+Deep, density pair on, 3000 from scratch (`pcbz4` against `pcbf4`): KE 4.662e-3 / 4.931e-3 (pair off 4.516), Congo jet
+58 / 103 cm/s, Kuroshio 16.1 / 29.2 (pair off 16.0). **Not cured: the jets still grow ~19 cm/s per 1000 iterations**
+(the flat-top / column-mean part of the force). The momentum equations read `p_hydro` only through
+`HYD_BAROCLINIC_PGF` (default 0). `HYD_THC_TW`'s inversion still assumes the uniform step.
+On the defaults only `p_hydro` changes (16 of 17 restart arrays bit-identical, velocities included).
+-O0 byte check both directions (`run_vpdzf.sh`): shallow 23/23, deep 17/17, deep with the `pcbz` knobs 17/17, each way;
+controls 12 / 9 / 13 differ. `HYD_PHYDRO_DZ=0` restores the uniform step.
+
 ## ⭐ DEEP MODE STARTS FROM THE USER'S CONVEYOR BELT AGAIN SINCE 2026-12-17 (`HYD_THC_IC` default 1, user)
 
 At the user's instruction ("bring my THC initial conditions back and put the new THC conditions behind a knob"):

@@ -100,12 +100,12 @@ public:
         // ==================================================================
         static const bool phydro_salt = [](){
             return knob::on(knob::HYD_PHYDRO_SALT); }();
-        // HYD_PHYDRO_DZ (2026-12-22, user, OCN-PHYDRO-DZ; default 0 = the uniform step below). step_m = L_hyd/(im-1) is
+        // HYD_PHYDRO_DZ (2026-12-22, user, OCN-PHYDRO-DZ; DEFAULT 1 since 2026-12-23; 0 = the uniform step below). step_m = L_hyd/(im-1) is
         // the layer thickness of a UNIFORM grid, but the levels are sinh-stretched (deep: 82.75 m at the top, ~300 m at
-        // the floor), so the shipped integral gives 83 m of water the weight of 150 m (p_hydro = 16 bar there) and the
+        // the floor), so the uniform-step integral gives 83 m of water the weight of 150 m (p_hydro = 16 bar there) and the
         // Gill density the depth (im-1-i)*step instead of the level's own. Offline (pcbf2..4, thcchk_tools/pforce.py)
         // the p_hydro gradient drives 65-75 % of the coastal-jet acceleration and the true thickness cuts it to 0.56x.
-        // 1 = real thickness (rad.z[i+1]-rad.z[i])*L_hyd and real depth (rad.z[im-1]-rad.z[i])*L_hyd. Off: the shipped
+        // 1 = real thickness (rad.z[i+1]-rad.z[i])*L_hyd and real depth (rad.z[im-1]-rad.z[i])*L_hyd. =0: the old
         // expressions verbatim. Not changed here: the thermal-wind IC inversion (HYD_THC_TW, InitValues_Hyd.cpp) still
         // assumes the uniform step.
         static const bool phydro_dz = [](){
