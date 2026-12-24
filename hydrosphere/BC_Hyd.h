@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -162,14 +163,42 @@ public:
         constexpr int n_vn = sizeof(fields_vn) / sizeof(fields_vn[0]);
 
         const int jml = m.jm - 1;
+        static const bool pole_water = knob::on(knob::HYD_POLE_WATER_AVG);
 
         #pragma omp parallel for schedule(static)
         for (int i = 0; i < m.im; i++) {
+            std::vector<double> own;                       // t, c of both pole rows before the copy
+            if (pole_water) {
+                own.resize(4 * static_cast<std::size_t>(m.km));
+                for (int k = 0; k < m.km; k++) {
+                    own[4*k]   = m.t.x[i][0][k];    own[4*k+1] = m.c.x[i][0][k];
+                    own[4*k+2] = m.t.x[i][jml][k];  own[4*k+3] = m.c.x[i][jml][k];
+                }
+            }
             for (int k = 0; k < m.km; k++) {
                 for (int f = 0; f < n_vn; f++) {
                     double*** xf = fields_vn[f]->x;
                     xf[i][0][k]   = xf[i][1][k];
                     xf[i][jml][k] = xf[i][jml-1][k];
+                }
+            }
+            // HYD_POLE_WATER_AVG=1 (2026-12-24, user, OCN-POLE-SALT; default 0 = the plain copy above). The copy does not ask
+            // whether the neighbour is water: below ~1.6 km half of the 89N row is rock, which carries salinity 0 and t = 1
+            // (0 C), so the pole row's deep water became fresh every iteration and HYD_CONV_ADJ mixed the light water up
+            // to the surface layer (10-33 psu in 180 of 360 columns, python/thcchk_tools/polesalt.py). The pole is ONE
+            // point, so every pole WATER cell takes the mean t and c of the neighbouring row's WATER cells at its level;
+            // no water there: own value kept. k = km-1 repeats k = 0 and is left out of the mean. Other fields: copy kept.
+            if (pole_water) {
+                for (int s = 0; s < 2; s++) {
+                    const int jp = (s == 0) ? 0 : jml, jn = (s == 0) ? 1 : jml - 1;
+                    double st = 0.0, sc = 0.0; int n = 0;
+                    for (int k = 0; k < m.km-1; k++)
+                        if (is_water(m.h, i, jn, k)) { st += m.t.x[i][jn][k]; sc += m.c.x[i][jn][k]; n++; }
+                    for (int k = 0; k < m.km; k++) {
+                        if (!is_water(m.h, i, jp, k)) continue;
+                        m.t.x[i][jp][k] = n > 0 ? st / n : own[4*k + 2*s];
+                        m.c.x[i][jp][k] = n > 0 ? sc / n : own[4*k + 2*s + 1];
+                    }
                 }
             }
         }
