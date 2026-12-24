@@ -5020,7 +5020,7 @@ public:
         }
 
 
-    // HYD_THC_IC_INDIAN_CAP=1 (2026-12-24, user: "no flow above the deep level"; default 0 = as written): the next three boxes let
+    // HYD_THC_IC_INDIAN_CAP=1 (2026-12-24, user: "no flow above the deep level"; DEFAULT, 0 = as written): the next three boxes let
     // the ramp i/i_deep run far above i_deep (4500 m): 102 cm/s at 1500 m, 136 cm/s at the surface south of India. With the knob
     // they stop at i_deep like the other deep boxes; the second one starts at i_beg (3000 m) and therefore disappears.
         const int i_lim_1 = indian_deep_only ? i_deep + 1 : m.im;
