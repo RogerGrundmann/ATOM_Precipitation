@@ -1898,6 +1898,7 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
     {
         ThermoHalineConveyorBelt thc(*this);
         thc.skip_deep_water = deep_bottom;
+        thc.indian_deep_only = knob::on(knob::HYD_THC_IC_INDIAN_CAP);
         thc.run(hD, uD, vD, wD, cD);
         if(deep_bottom){
             const int layer = thc.i_deep - thc.i_bottom;

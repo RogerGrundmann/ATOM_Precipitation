@@ -58,6 +58,7 @@ public:
     double ca       = 0.0;
     double ca_max   = 1.0;
     double d_i_half;
+    bool   indian_deep_only = false;  // HYD_THC_IC_INDIAN_CAP: the three Indian boxes at the end of IC_DeepWater write i <= i_deep only
     bool   skip_deep_water = false;   // HYD_THC_IC_DEEP_BOTTOM: the caller runs IC_DeepWater itself on a seafloor-shifted grid
 
     // working state — written and read within each method call
@@ -5019,12 +5020,18 @@ public:
         }
 
 
+    // HYD_THC_IC_INDIAN_CAP=1 (2026-12-24, user: "no flow above the deep level"; default 0 = as written): the next three boxes let
+    // the ramp i/i_deep run far above i_deep (4500 m): 102 cm/s at 1500 m, 136 cm/s at the surface south of India. With the knob
+    // they stop at i_deep like the other deep boxes; the second one starts at i_beg (3000 m) and therefore disappears.
+        const int i_lim_1 = indian_deep_only ? i_deep + 1 : m.im;
+        const int i_lim_3 = indian_deep_only ? i_deep + 1 : i_beg;
+
     // Indic ocean
     // west of Corea along the equator
     // upwards flow south of India (from j=84 until j=89 compares to 5°S until 10°S,
     // 90°W surface flow                  from k=78 until k=82 compares to 88°O until 92°O)
         #pragma  omp parallel for collapse(3)
-        for (int i = 0; i < m.im; i++) {
+        for (int i = 0; i < i_lim_1; i++) {
             for (int j = 84; j < 90; j++) {
                 for (int k = 78; k < 83; k++) {
                     { {
@@ -5043,7 +5050,7 @@ public:
     // 90°W surface flow south of India (from j=84 until j=96 compares to 5°S until 18°S,
     //                                                        from k=82 until k=85 compares to 92°O until 96°O)
         #pragma  omp parallel for collapse(3)
-        for (int i = i_beg; i < m.im; i++) {
+        for (int i = i_beg; i < i_lim_1; i++) {
             for (int j = 84; j < 97; j++) {
                 for (int k = 82; k < 86; k++) {
                     {
@@ -5060,7 +5067,7 @@ public:
     // 90°W deep flow from circumpolar current (from j=89 until j=132 compares to 10°S until 59°S,
     //                                                                      from k=74 until k=78 compares to 83°O until 88°O)
         #pragma  omp parallel for collapse(3)
-        for (int i = 0; i < i_beg; i++) {
+        for (int i = 0; i < i_lim_3; i++) {
             for (int j = 89; j < 133; j++) {
                 for (int k = 74; k < 79; k++) {
                     { 
