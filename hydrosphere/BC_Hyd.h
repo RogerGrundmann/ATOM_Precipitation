@@ -182,7 +182,7 @@ public:
                     xf[i][jml][k] = xf[i][jml-1][k];
                 }
             }
-            // HYD_POLE_WATER_AVG=1 (2026-12-24, user, OCN-POLE-SALT; default 0 = the plain copy above). The copy does not ask
+            // HYD_POLE_WATER_AVG=1 (2026-12-24, user, OCN-POLE-SALT; DEFAULT, 0 = the plain copy above). The copy does not ask
             // whether the neighbour is water: below ~1.6 km half of the 89N row is rock, which carries salinity 0 and t = 1
             // (0 C), so the pole row's deep water became fresh every iteration and HYD_CONV_ADJ mixed the light water up
             // to the surface layer (10-33 psu in 180 of 360 columns, python/thcchk_tools/polesalt.py). The pole is ONE
