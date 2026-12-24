@@ -894,6 +894,21 @@ void cHydrosphereModel::RHS_Hydrosphere_Turb(int i, int j, int k, const CellGeom
         + d2cdthe2 * inv_rm2 + dcdthe * cos_rm2sin
         + d2cdphi2 * inv_rm2sinthe2) * diff_prec_re_inv;
 
+    // HYD_SAL_KV=<m2/s> (2026-12-24, user, THC-DECAY; default -1 = the line above): the RADIAL part of the salinity diffusion with a
+    // physical diffusivity. The shipped coefficient 1/(sc*re_turb) is a constant that scales with the shell depth: u_0*L_hyd/(sc*re_turb)
+    // = 83 m2/s in deep mode, x exp_2_rm (1/4 at the floor, 1/9 at the surface) = 21 .. 9 m2/s against 1e-5 .. 1e-4 in the real ocean, so the
+    // pinned fresh surface of a river mouth was carried down ~250 m within 1000 iterations (42 min). Flux form on the true layer
+    // depths, no flux through the seafloor; the top flux comes from the pinned skin. The horizontal part is kept.
+    static const double sal_kv = knob::real(knob::HYD_SAL_KV);
+    if(sal_kv >= 0.0 && !land_ijk && i > 0 && i < im-1){
+        const double f_up = (c.x[i+1][j][k] - c.x[i][j][k]) / (rad.z[i+1] - rad.z[i]);
+        const double f_dn = is_land(h, i-1, j, k) ? 0.0
+                          : (c.x[i][j][k] - c.x[i-1][j][k]) / (rad.z[i] - rad.z[i-1]);
+        const double radial = (f_up - f_dn) / (0.5 * (rad.z[i+1] - rad.z[i-1])) * sal_kv / (u_0 * L_hyd);
+        diffusion_c = (d2cdthe2 * inv_rm2 + dcdthe * cos_rm2sin
+            + d2cdphi2 * inv_rm2sinthe2) * diff_prec_re_inv + radial;
+    }
+
     double diffusion_tke = (d2tkedr2 * exp_2_rm + dtkedr * two_over_rm_exp
         + d2tkedthe2 * inv_rm2 + dtkedthe * cos_rm2sin
         + d2tkedphi2 * inv_rm2sinthe2) * diffusion_tke_re + cross_tke;
