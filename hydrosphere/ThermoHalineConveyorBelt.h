@@ -3906,7 +3906,7 @@ public:
         int i_surf_u = m.im - 2;                                        // westward surface flow: 150 m and the surface
         int j_NECC_ind = 99;                                            // Indian NECC, southern end (exclusive)
 
-    // HYD_THC_IC_EQ_DEPTHS=1 (2026-12-25, user, THC-EQ-DEPTHS; default 0 = as written): the depths the comments below give, on
+    // HYD_THC_IC_EQ_DEPTHS=1 (2026-12-25, user, THC-EQ-DEPTHS; DEFAULT, 0 = as written): the depths the comments below give, on
     // this 150 m grid (level i lies at (m.im-1-i)*150 m). The linear profiles are unchanged, so each is still 0 at its lowest level.
     // The surface flow is limited to the surface level and the Indian NECC to its own comment's j=85..88, because both are
     // written after the undercurrent and would otherwise erase it at 150 m.
