@@ -61,6 +61,7 @@ public:
     bool   indian_deep_only = false;  // HYD_THC_IC_INDIAN_CAP: the three Indian boxes at the end of IC_DeepWater write i <= i_deep only
     bool   eq_own_depths = false;     // HYD_THC_IC_EQ_DEPTHS: IC_EquatorialCurrents at the depths its own comments give
     bool   deep_floor_peak = false;   // HYD_THC_IC_DEEP_SHAPE: IC_DeepWater strongest 450 m above the floor instead of 1500 m
+    double euc_speed = 0.0;           // HYD_THC_IC_EUC_SPEED [m/s]: speed of the undercurrent; 0 = as written (.05*IC_water)
     bool   skip_deep_water = false;   // HYD_THC_IC_DEEP_BOTTOM: the caller runs IC_DeepWater itself on a seafloor-shifted grid
 
     // working state — written and read within each method call
@@ -3921,6 +3922,11 @@ public:
         }
         const int i_EUC_o = eq_own_depths ? m.im - 1 : m.im - 2;
 
+    // HYD_THC_IC_EUC_SPEED=<m/s> (2026-12-25, user: "the stronger Undercurrent knob"; default 0 = as written, .05*IC_water = 1.2 cm/s):
+    // eastward speed of the undercurrent in the Pacific, Indian and Atlantic boxes. The real one reaches about 1 m/s. Only
+    // the three undercurrent boxes; the links at their ends and all other equatorial currents keep their speeds.
+        const double w_EUC = (euc_speed > 0.0) ? euc_speed / m.u_0 : .05 * IC_water;
+
 
 
     // equatorial currents and counter-currents
@@ -3937,7 +3943,7 @@ public:
                 for (int k = 145; k < 271; k++) {
                     if (h.x[i][j][k] == 0.) {
                         v.x[i][j][k] = 0.;
-                        w.x[i][j][k] = + .05 * IC_water;
+                        w.x[i][j][k] = w_EUC;
                     }
                 }
             }
@@ -4184,7 +4190,7 @@ public:
                 for (int k = 55; k < 91; k++) {
                     if (h.x[i][j][k] == 0.) {
                         v.x[i][j][k] = 0.;
-                        w.x[i][j][k] = .05 * IC_water;
+                        w.x[i][j][k] = w_EUC;
                     }
                 }
             }
@@ -4432,7 +4438,7 @@ public:
                 for (int k = 326; k < 356; k++) {
                     if (h.x[i][j][k] == 0.) {
                         v.x[i][j][k] = 0.;
-                        w.x[i][j][k] = .05 * IC_water;
+                        w.x[i][j][k] = w_EUC;
                     }
                 }
             }
