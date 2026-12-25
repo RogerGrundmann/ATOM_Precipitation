@@ -59,6 +59,7 @@ public:
     double ca_max   = 1.0;
     double d_i_half;
     bool   indian_deep_only = false;  // HYD_THC_IC_INDIAN_CAP: the three Indian boxes at the end of IC_DeepWater write i <= i_deep only
+    bool   eq_own_depths = false;     // HYD_THC_IC_EQ_DEPTHS: IC_EquatorialCurrents at the depths its own comments give
     bool   skip_deep_water = false;   // HYD_THC_IC_DEEP_BOTTOM: the caller runs IC_DeepWater itself on a seafloor-shifted grid
 
     // working state — written and read within each method call
@@ -3898,6 +3899,26 @@ public:
         i_ECC_u = m.im - 6;
 
         i_ECC_o = m.im;
+        int i_EUC_u = m.im - 4;                                         // undercurrent, Pacific and Atlantic: 450 and 300 m
+        int i_link_u = m.im - 14;                                       // up/downward links at the ends of the undercurrent: from 1950 m
+        int i_link_ind_u = m.im - 1;                                    // the Indian upward link: this start leaves its loop empty
+        int i_surf_u = m.im - 2;                                        // westward surface flow: 150 m and the surface
+        int j_NECC_ind = 99;                                            // Indian NECC, southern end (exclusive)
+
+    // HYD_THC_IC_EQ_DEPTHS=1 (2026-12-25, user, THC-EQ-DEPTHS; default 0 = as written): the depths the comments below give, on
+    // this 150 m grid (level i lies at (m.im-1-i)*150 m). The linear profiles are unchanged, so each is still 0 at its lowest level.
+    // The surface flow is limited to the surface level and the Indian NECC to its own comment's j=85..88, because both are
+    // written after the undercurrent and would otherwise erase it at 150 m.
+        if (eq_own_depths) {
+            i_EUC_u = m.im - 2;                                         // -100 until -200 m: 150 m
+            i_EIC_u = m.im - 7;   i_EIC_o = m.im - 2;                   // -300 until -1000 m: 900 .. 300 m
+            i_SCC_u = m.im - 6;   i_SCC_o = m.im - 2;                   // -300 until -800 m: 750 .. 300 m
+            i_ECC_u = m.im - 2;                                         // 0 until -200 m: 150 m and the surface
+            i_link_u = i_EIC_u;   i_link_ind_u = i_EIC_u;               // links reach down to the intermediate current
+            i_surf_u = m.im - 1;                                        // the surface level only
+            j_NECC_ind = 89;
+        }
+        const int i_EUC_o = eq_own_depths ? m.im - 1 : m.im - 2;
 
 
 
@@ -3910,7 +3931,7 @@ public:
     // equatorial undercurrent - Cromwell current (from j=87 until j=93 compares to 3°N until 3°S,
     //                                                                         from k=145 until k=270 compares to 145°O until 90°W)
             #pragma omp parallel for collapse(3)
-        for (int i = m.im-4; i < m.im-2; i++) {
+        for (int i = i_EUC_u; i < i_EUC_o; i++) {
             for (int j = 87; j < 94; j++) {
                 for (int k = 145; k < 271; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -3926,7 +3947,7 @@ public:
     // downward flow at the end of the equatorial undercurrent - Cromwell current (EUC, -200m, 3°N - 3°S, 85°W - 90°W)
 
         #pragma omp parallel for collapse(3)
-        for (int i = m.im-14; i < m.im-2; i++) {
+        for (int i = i_link_u; i < m.im-2; i++) {
             for (int j = 87; j < 94; j++) {
                 for (int k = 265; k < 271; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -3944,7 +3965,7 @@ public:
     // upward flow at the end of the equatorial undercurrent - Cromwell current (EUC, -200m, 3°N - 3°S, 140°O - 145°O)
 
         #pragma omp parallel for collapse(3)
-        for (int i = m.im-14; i < m.im-2; i++) {
+        for (int i = i_link_u; i < m.im-2; i++) {
             for (int j = 87; j < 94; j++) {
                 for (int k = 140; k < 146; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -4034,7 +4055,7 @@ public:
     // equatorial northern counter-current (from j=87 until j=93 compares to 3°N until 3°S,
     // equatorial northern counter-current   from k=135 until k=270 compares to 135°O until 90°W)
         #pragma omp parallel for collapse(3)
-        for (int i = m.im-2; i < m.im; i++) {
+        for (int i = i_surf_u; i < m.im; i++) {
             for (int j = 87; j < 94; j++) {
                 for (int k = 135; k < 271; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -4174,7 +4195,7 @@ public:
     // equatorial under current - Cromwell current (from j=89 until j=91 compares to 1°N until 1°S,
     //                                                                              from k=85 until k=90 compares to 85°O until 90°O)
         #pragma omp parallel for collapse(3)
-        for (int i = m.im-14; i < m.im-2; i++) {
+        for (int i = i_link_u; i < m.im-2; i++) {
             for (int j = 89; j < 92; j++) {
                 for (int k = 84; k < 91; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -4193,7 +4214,7 @@ public:
     // equatorial under current - Cromwell current (from j=89 until j=91 compares to 1°N until 1°S,
     //                                                                             from k=50 until k=55 compares to 50°O until 55°O)
         #pragma omp parallel for collapse(3)
-        for (int i = m.im-1; i < m.im-2; i++) {
+        for (int i = i_link_ind_u; i < m.im-2; i++) {
             for (int j = 89; j < 92; j++) {
                 for (int k = 50; k < 56; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -4265,7 +4286,7 @@ public:
     //                                                                 from k=55 until k=90 compares to 55°O until 90°O)
         #pragma omp parallel for collapse(3)
         for (int i = i_ECC_u; i < i_ECC_o; i++) {
-            for (int j = 85; j < 99; j++) {
+            for (int j = 85; j < j_NECC_ind; j++) {
                 for (int k = 55; k < 91; k++) {
                     if (h.x[i][j][k] == 0.) {
                         v.x[i][j][k] = 0.;
@@ -4282,7 +4303,7 @@ public:
     // Equatorial counter-currents (from j=89 until j=91 compares to 1°N until 1°S,
     //                                                     from k=55 until k=90 compares to 55°O until 90°O)
         #pragma omp parallel for collapse(3)
-        for (int i = m.im-2; i < m.im; i++) {
+        for (int i = i_surf_u; i < m.im; i++) {
             for (int j = 89; j < 92; j++) {
                 for (int k = 55; k < 91; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -4405,7 +4426,7 @@ public:
     // equatorial under current - Cromwell current (from j=89 until j=91 compares to 1°N until 1°S,
     //                                                                             from k=326 until k=355 compares to 34°W until 5°W)
         #pragma omp parallel for collapse(3)
-        for (int i = m.im-4; i < m.im-2; i++) {
+        for (int i = i_EUC_u; i < i_EUC_o; i++) {
             for (int j = 89; j < 92; j++) {
                 for (int k = 326; k < 356; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -4422,7 +4443,7 @@ public:
     // equatorial under current - Cromwell current (from j=89 until j=91 compares to 1°N until 1°S,
     //                                                                             from k=326 until k=330 compares to 34°W until 30°W)
         #pragma  omp parallel for collapse(3)
-        for (int i = m.im-14; i < m.im-2; i++) {
+        for (int i = i_link_u; i < m.im-2; i++) {
             for (int j = 89; j < 92; j++) {
                 for (int k = 326; k < 330; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -4441,7 +4462,7 @@ public:
     // equatorial under current - Cromwell current (from j=89 until j=91 compares to 1°N until 1°S,
     //                                                                             from k=350 until k=355 compares to 10°W until 5°W)
         #pragma  omp parallel for collapse(3)
-        for (int i = m.im-14; i < m.im-2; i++) {
+        for (int i = i_link_u; i < m.im-2; i++) {
             for (int j = 89; j < 92; j++) {
                 for (int k = 350; k < 356; k++) {
                     if (h.x[i][j][k] == 0.) {
@@ -4531,7 +4552,7 @@ public:
     // equatorial northern counter-current (from j=87 until j=93 compares to 3°N until 3°S,
     //                                                                 from k=330 until k=355 compares to 30°W until 5°W)
         #pragma  omp parallel for collapse(3)
-        for (int i = m.im-2; i < m.im; i++) {
+        for (int i = i_surf_u; i < m.im; i++) {
             for (int j = 87; j < 94; j++) {
                 for (int k = 330; k < 356; k++) {
                     if (h.x[i][j][k] == 0.) {
