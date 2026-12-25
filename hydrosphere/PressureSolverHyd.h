@@ -1017,7 +1017,7 @@ public:
         if (ramp <= 0.0) return;
         const int km = m.km, isurf = m.im - 2;
         if (HydBclMean::pocketN() > 0) {               // HYD_BT_SPLIT_POCKET: the same split on the open levels only
-            HydBclMean::buildPocket(m.h, m.im, m.jm, km);
+            HydBclMean::buildPocket(m);
             #pragma omp parallel for collapse(2) schedule(static)
             for (int j = 1; j < m.jm-1; j++)
                 for (int k = 0; k < km; k++) {

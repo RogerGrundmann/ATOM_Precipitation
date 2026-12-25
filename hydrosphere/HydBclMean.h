@@ -54,14 +54,16 @@ inline std::size_t idx(int j, int k){ return static_cast<std::size_t>(j) * s_km 
 // HYD_BT_SPLIT_POCKET=<N cells> (2026-12-25, user; default 0 = off): levels the barotropic split leaves alone. The split adds the
 // SAME velocity to every level of a column, also to a trench cell walled in by rock: at 63S 1-3E, 5131 m (3 cells, rock W, E, S) it
 // drove w to 291 cm/s against the wall, while the polar filter kept draining the open levels above and the split kept refilling them.
-// With N > 0, w at a level whose water runs <= N cells between rock east-west, and v where it does so north-south, is neither
+// With N > 0, below 1000 m (above it the rule also caught shelf and strait cells: 5 cm/s at 83 m), w at a level whose water runs <= N cells between rock east-west, and v where it does so north-south, is neither
 // counted in the column mean nor moved. The conveyor's target (HYD_THC_BT) uses the same means. Bit 1 = w closed, bit 2 = v closed.
 inline int pocketN(){
     static const int n = knob::integer(knob::HYD_BT_SPLIT_POCKET);
     return n;
 }
 inline std::vector<unsigned char> pocket;
-inline void buildPocket(const Array& h, int im, int jm, int km){          // once, from serial code; the land mask is fixed in a run
+constexpr double pocket_min_depth = 1000.0;    // [m]
+template<class M> inline void buildPocket(const M& m){                     // once, from serial code; the land mask is fixed in a run
+    const Array& h = m.h; const int im = m.im, jm = m.jm, km = m.km;
     if(pocketN() <= 0 || !pocket.empty()) return;
     const int N = pocketN(), Kp = km - 1;
     std::vector<unsigned char> f(static_cast<std::size_t>(im) * jm * km, 0);
@@ -72,7 +74,7 @@ inline void buildPocket(const Array& h, int im, int jm, int km){          // onc
     for(int i = 0; i < im; i++)
         for(int j = 0; j < jm; j++)
             for(int k = 0; k < km; k++){
-                if(!wet(i, j, k)) continue;
+                if((m.rad.z[im-1] - m.rad.z[i]) * m.L_hyd < pocket_min_depth || !wet(i, j, k)) continue;
                 int a = 1, b = 1;                                         // run lengths, counted up to N + 1
                 for(int q = 1; a <= N && wet(i, j, k+q); q++) a++;
                 for(int q = 1; a <= N && wet(i, j, k-q); q++) a++;
@@ -84,7 +86,7 @@ inline void buildPocket(const Array& h, int im, int jm, int km){          // onc
                 f[(static_cast<std::size_t>(i) * jm + j) * km + k] = x;
             }
     pocket.swap(f);
-    std::cout << "      OGCM: HYD_BT_SPLIT_POCKET " << N << ": the barotropic split leaves out " << nw << " cells for w (closed E-W), "
+    std::cout << "      OGCM: HYD_BT_SPLIT_POCKET " << N << ": below " << pocket_min_depth << " m the barotropic split leaves out " << nw << " cells for w (closed E-W), "
               << nv << " for v (closed N-S)" << std::endl;
 }
 inline bool closedW(int i, int j, int k, int jm, int km){ return pocket[(static_cast<std::size_t>(i) * jm + j) * km + k] & 1; }

@@ -57,7 +57,7 @@ namespace {
     void thcbt_colmeans(const cHydrosphereModel& m, std::vector<double>& mv, std::vector<double>& mw){
         mv.assign(m.jm * m.km, 0.0); mw.assign(m.jm * m.km, 0.0);
         if(HydBclMean::pocketN() > 0){                          // HYD_BT_SPLIT_POCKET: the split's own mean, open levels only
-            HydBclMean::buildPocket(m.h, m.im, m.jm, m.km);
+            HydBclMean::buildPocket(m);
             const bool wt = knob::on(knob::HYD_BT_SPLIT_WEIGHTED);
             #pragma omp parallel for schedule(static)
             for(int j = 0; j < m.jm; j++)
