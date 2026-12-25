@@ -60,6 +60,7 @@ public:
     double d_i_half;
     bool   indian_deep_only = false;  // HYD_THC_IC_INDIAN_CAP: the three Indian boxes at the end of IC_DeepWater write i <= i_deep only
     bool   eq_own_depths = false;     // HYD_THC_IC_EQ_DEPTHS: IC_EquatorialCurrents at the depths its own comments give
+    bool   deep_floor_peak = false;   // HYD_THC_IC_DEEP_SHAPE: IC_DeepWater strongest 450 m above the floor instead of 1500 m
     bool   skip_deep_water = false;   // HYD_THC_IC_DEEP_BOTTOM: the caller runs IC_DeepWater itself on a seafloor-shifted grid
 
     // working state — written and read within each method call
@@ -4628,6 +4629,24 @@ public:
 * 
 */
     void IC_DeepWater (Array &h, Array &u, Array &v, Array &w, Array &c) {
+    // HYD_THC_IC_DEEP_SHAPE=1 (2026-12-25, user: "the shape that peaks 450 m above the floor"; default 0 = as written, and only together
+    // with HYD_THC_IC_DEEP_BOTTOM, which makes i_bottom the seafloor): the ramp (i - i_bottom)/(i_deep - i_bottom) is 0 at the floor and
+    // largest 1500 m above it, so the bottom water is slowest where it should flow. The shape is 0.4 at the floor, 1 at 0.3 of the layer
+    // (450 m), 0 at its top, scaled so the sum over the layer, i.e. each column's transport, is that of the ramp. Used by the
+    // boxes that end at i_deep; the four that run above it (sinking 54-58N, Brazil link, the two upward flows) keep the ramp.
+        const int n_layer = i_deep - i_bottom;
+        auto deep_raw = [&](int n) {
+            const double x = static_cast<double>(n) / static_cast<double>(n_layer);
+            return x <= 0.3 ? 0.4 + 0.6 * x / 0.3 : std::max(0.0, (1.0 - x) / 0.7);
+        };
+        double deep_scale = 0.0;
+        for (int n = 0; n <= n_layer; n++) deep_scale += deep_raw(n);
+        deep_scale = 0.5 * static_cast<double>(n_layer) * static_cast<double>(n_layer + 1) / deep_scale;
+        auto deep_num = [&](int i) {
+            if (!deep_floor_peak || i > i_deep) return static_cast<double>(i - i_bottom);
+            return deep_scale * deep_raw(i - i_bottom);
+        };
+
     // initial conditions for v- and w-velocity components in deep flows
     // Atlantic ocean
     // Thermohaline Conveyor Belt
@@ -4669,8 +4688,8 @@ public:
                     if (h.x[i][j][k] == 0.) {
                         kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                        c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                        v.x[i][j][k] = + .5 * IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                        c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                        v.x[i][j][k] = + .5 * IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                     }
                 }
             }
@@ -4703,9 +4722,9 @@ public:
                         if (h.x[i][j][k] == 0.) {
                             kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                            c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                            v.x[i][j][k] = + .5 * IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
-                            w.x[i][j][k] = - .5 * IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                            c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                            v.x[i][j][k] = + .5 * IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                            w.x[i][j][k] = - .5 * IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                         }
                     }
                 }
@@ -4731,8 +4750,8 @@ public:
                     if (h.x[i][j][k] == 0.) {
                         kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                        c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                        v.x[i][j][k] = + IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                        c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                        v.x[i][j][k] = + IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                     }
                 }
             }
@@ -4764,9 +4783,9 @@ public:
                         if (h.x[i][j][k] == 0.) {
                             kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                            c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                            v.x[i][j][k] = + .5 * IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
-                            w.x[i][j][k] = + .5 * IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                            c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                            v.x[i][j][k] = + .5 * IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                            w.x[i][j][k] = + .5 * IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                         }
                     }
                 }
@@ -4809,8 +4828,8 @@ public:
                     if (h.x[i][j][k] == 0.) {
                         kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                        c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                        v.x[i][j][k] = + IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                        c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                        v.x[i][j][k] = + IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                     }
                 }
             }
@@ -4835,8 +4854,8 @@ public:
                     if (h.x[i][j][k] == 0.) {
                         kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                        c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                        v.x[i][j][k] = - IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                        c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                        v.x[i][j][k] = - IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                     }
                 }
             }
@@ -4858,8 +4877,8 @@ public:
                     if (h.x[i][j][k] == 0.) {
                         jn = j * j - 2 * j2 * j - j1 * j1 + 2 * j1 * j2;
 
-                        c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- jn) / static_cast<double>(jd) + ca;
-                        w.x[i][j][k] = - IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- jn) / static_cast<double>(jd);
+                        c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- jn) / static_cast<double>(jd) + ca;
+                        w.x[i][j][k] = - IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- jn) / static_cast<double>(jd);
                     }
                 }
             }
@@ -4881,8 +4900,8 @@ public:
                     if (h.x[i][j][k] == 0.) {
                         kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                        c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                        v.x[i][j][k] = - IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                        c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                        v.x[i][j][k] = - IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                     }
                 }
             }
@@ -4914,9 +4933,9 @@ public:
                         if (h.x[i][j][k] == 0.) {
                             kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                            c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                            v.x[i][j][k] = - .5 * IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
-                            w.x[i][j][k] = - .5 * IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                            c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                            v.x[i][j][k] = - .5 * IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                            w.x[i][j][k] = - .5 * IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                         }
                     }
                 }
@@ -4942,8 +4961,8 @@ public:
                     if (h.x[i][j][k] == 0.) {
                         kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                        c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                        v.x[i][j][k] = - .5 * IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                        c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                        v.x[i][j][k] = - .5 * IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                     }
                 }
             }
@@ -4989,8 +5008,8 @@ public:
                 if (h.x[i][j][k] == 0.) {
                         c.x[i][j][k] = ca_max;
 //                        u.x[i][j][k] = + IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
-                        v.x[i][j][k] = - IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
-                        w.x[i][j][k] = + IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
+                        v.x[i][j][k] = - IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom);
+                        w.x[i][j][k] = + IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom);
                     }
                 }
             }
@@ -5013,8 +5032,8 @@ public:
                 if (h.x[i][j][k] == 0.) {
                         kn = k * k - 2 * k2 * k - k1 * k1 + 2 * k1 * k2;
 
-                        c.x[i][j][k] = (ca_max - ca) * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
-                        v.x[i][j][k] = - IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
+                        c.x[i][j][k] = (ca_max - ca) * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd) + ca;
+                        v.x[i][j][k] = - IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom) * static_cast<double>(- kn) / static_cast<double>(kd);
                     }
                 }
             }
@@ -5061,9 +5080,9 @@ public:
             for (int j = 84; j < 90; j++) {
                 for (int k = 78; k < 83; k++) {
                     { {
-                            u.x[i][j][k] = + IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
-                            v.x[i][j][k] = + IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
-                            w.x[i][j][k] = + IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
+                            u.x[i][j][k] = + IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom);
+                            v.x[i][j][k] = + IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom);
+                            w.x[i][j][k] = + IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom);
                         }
                     }
                 }
@@ -5080,8 +5099,8 @@ public:
             for (int j = 84; j < 97; j++) {
                 for (int k = 82; k < 86; k++) {
                     {
-                        v.x[i][j][k] = + IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
-                        w.x[i][j][k] = - IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
+                        v.x[i][j][k] = + IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom);
+                        w.x[i][j][k] = - IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom);
                     }
                 }
             }
@@ -5097,8 +5116,8 @@ public:
             for (int j = 89; j < 133; j++) {
                 for (int k = 74; k < 79; k++) {
                     { 
-                        v.x[i][j][k] = - IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
-                        w.x[i][j][k] = - IC_water * static_cast<double>(i - i_bottom) / static_cast<double>(i_deep - i_bottom);
+                        v.x[i][j][k] = - IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom);
+                        w.x[i][j][k] = - IC_water * deep_num(i) / static_cast<double>(i_deep - i_bottom);
                     }
                 }
             }
