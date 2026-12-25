@@ -648,6 +648,11 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
                 cout << "      OGCM: [SCALES] SAL_KV = " << kv << " m2/s -> diffusion length over " << nm << " iterations "
                      << sqrt(2.0 * kv * nm * s_per) << " m" << endl;
             }
+            if(knob::real(knob::HYD_VEL_KV) >= 0.0){
+                const double kv = knob::real(knob::HYD_VEL_KV);
+                cout << "      OGCM: [SCALES] VEL_KV = " << kv << " m2/s -> diffusion length over " << nm << " iterations "
+                     << sqrt(2.0 * kv * nm * s_per) << " m" << endl;
+            }
             // the EFFECTIVE B, i.e. with HYD_A_H_BIHARM_DT_SCALE's 200/L_hyd (1.0 in shallow mode)
             const double b_h = knob::real(knob::HYD_A_H_BIHARM) * HydHorizVisc::biharm_dt_scale;
             if(b_h != 0.0 && HydHorizVisc::biharm_dt_scale != 1.0)

@@ -691,12 +691,30 @@ void cHydrosphereModel::RHS_Hydrosphere_Turb(int i, int j, int k, const CellGeom
         - v_metric * w_ijk + d2wdphi2 * inv_rm2sinthe2
         + 2.0 * dudphi * inv_rm2sinthe
         + dvdphi * 2.0 * costhe * inv_rm2sinthe2) * diffusion_vel_re + cross_w;
+
+    // HYD_VEL_KV=<m2/s> (2026-12-25, user; default -1 = the lines above): the RADIAL part of the diffusion of v and w with a physical
+    // background viscosity. The shipped background 1/re_turb is a constant (re_turb = 10 always) that scales with the shell depth:
+    // u_0*L_hyd/re_turb = 144 m2/s in deep mode, x exp_2_rm = 16 at the surface; measured on the undercurrent 17-19 m2/s, against
+    // 1e-4 .. 1e-2 in the real ocean. The closure's own nue is kept and added. Flux form on the true layer depths, as HYD_SAL_KV; the
+    // rock below keeps its value 0 (friction at the seafloor), as in the shipped stencil. u, and the horizontal part, are unchanged.
+    static const double vel_kv = knob::real(knob::HYD_VEL_KV);
+    double rad_v = 0.0, rad_w = 0.0;
+    const bool vel_kv_on = vel_kv >= 0.0 && !land_ijk && i > 0 && i < im-1;
+    if(vel_kv_on){
+        const double k_nd = vel_kv / (u_0 * L_hyd) + (diffusion_vel_re - 1.0 / re_turb);
+        const double inv_up = 1.0 / (rad.z[i+1] - rad.z[i]), inv_dn = 1.0 / (rad.z[i] - rad.z[i-1]);
+        const double inv_mid = 1.0 / (0.5 * (rad.z[i+1] - rad.z[i-1]));
+        rad_v = k_nd * inv_mid * ((v.x[i+1][j][k] - v_ijk) * inv_up - (v_ijk - v.x[i-1][j][k]) * inv_dn);
+        rad_w = k_nd * inv_mid * ((w.x[i+1][j][k] - w_ijk) * inv_up - (w_ijk - w.x[i-1][j][k]) * inv_dn);
+        diffusion_v += rad_v - (d2vdr2 * exp_2_rm + dvdr * two_over_rm_exp) * diffusion_vel_re;
+        diffusion_w += rad_w - (d2wdr2 * exp_2_rm + dwdr * two_over_rm_exp) * diffusion_vel_re;
+    }
     // HYD_KE_JET_DIAG: the shipped Laplacian split radial / rest, before anything is added to it (print-only).
     const bool kej = wbudget_capture && HydKEJet::on();
     if (kej) {
         const std::size_t p = HydKEJet::idx(i, j, k);
-        HydKEJet::rad_v[p] = (d2vdr2 * exp_2_rm + dvdr * two_over_rm_exp) * diffusion_vel_re;
-        HydKEJet::rad_w[p] = (d2wdr2 * exp_2_rm + dwdr * two_over_rm_exp) * diffusion_vel_re;
+        HydKEJet::rad_v[p] = vel_kv_on ? rad_v : (d2vdr2 * exp_2_rm + dvdr * two_over_rm_exp) * diffusion_vel_re;
+        HydKEJet::rad_w[p] = vel_kv_on ? rad_w : (d2wdr2 * exp_2_rm + dwdr * two_over_rm_exp) * diffusion_vel_re;
         HydKEJet::hor_v[p] = diffusion_v - HydKEJet::rad_v[p];
         HydKEJet::hor_w[p] = diffusion_w - HydKEJet::rad_w[p];
         HydKEJet::nu[p]    = diffusion_vel_re;
