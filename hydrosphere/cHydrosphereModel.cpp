@@ -56,6 +56,17 @@ namespace {
     std::vector<char>   thcbt_mask;           // columns the conveyor changed
     void thcbt_colmeans(const cHydrosphereModel& m, std::vector<double>& mv, std::vector<double>& mw){
         mv.assign(m.jm * m.km, 0.0); mw.assign(m.jm * m.km, 0.0);
+        if(HydBclMean::pocketN() > 0){                          // HYD_BT_SPLIT_POCKET: the split's own mean, open levels only
+            HydBclMean::buildPocket(m.h, m.im, m.jm, m.km);
+            const bool wt = knob::on(knob::HYD_BT_SPLIT_WEIGHTED);
+            #pragma omp parallel for schedule(static)
+            for(int j = 0; j < m.jm; j++)
+                for(int k = 0; k < m.km; k++){
+                    bool hv, hw;
+                    HydBclMean::openMeans(m, wt, j, k, mv[j*m.km + k], mw[j*m.km + k], hv, hw);
+                }
+            return;
+        }
         #pragma omp parallel for schedule(static)
         for(int j = 0; j < m.jm; j++)
             for(int k = 0; k < m.km; k++){

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <iostream>
 
 // ======================================================================================
 // HYD_BCL_COAST_MEAN (2026-12-23, user, THC-DECAY): the column mean of the baroclinic force beside land.
@@ -49,5 +50,56 @@ inline double strength(){
 inline std::vector<double> sub_the, sub_phi;   // what the RHS subtracts, per column, same units as bcl_the / bcl_phi
 inline int s_km = 0;
 inline std::size_t idx(int j, int k){ return static_cast<std::size_t>(j) * s_km + k; }
+
+// HYD_BT_SPLIT_POCKET=<N cells> (2026-12-25, user; default 0 = off): levels the barotropic split leaves alone. The split adds the
+// SAME velocity to every level of a column, also to a trench cell walled in by rock: at 63S 1-3E, 5131 m (3 cells, rock W, E, S) it
+// drove w to 291 cm/s against the wall, while the polar filter kept draining the open levels above and the split kept refilling them.
+// With N > 0, w at a level whose water runs <= N cells between rock east-west, and v where it does so north-south, is neither
+// counted in the column mean nor moved. The conveyor's target (HYD_THC_BT) uses the same means. Bit 1 = w closed, bit 2 = v closed.
+inline int pocketN(){
+    static const int n = knob::integer(knob::HYD_BT_SPLIT_POCKET);
+    return n;
+}
+inline std::vector<unsigned char> pocket;
+inline void buildPocket(const Array& h, int im, int jm, int km){          // once, from serial code; the land mask is fixed in a run
+    if(pocketN() <= 0 || !pocket.empty()) return;
+    const int N = pocketN(), Kp = km - 1;
+    std::vector<unsigned char> f(static_cast<std::size_t>(im) * jm * km, 0);
+    auto kper = [&](int kk){ kk %= Kp; if (kk < 0) kk += Kp; return kk; };
+    auto wet  = [&](int i, int j, int k){ return j >= 0 && j < jm && AtomUtils::is_water(h, i, j, kper(k)); };
+    long nw = 0, nv = 0;
+    #pragma omp parallel for collapse(2) schedule(static) reduction(+:nw,nv)
+    for(int i = 0; i < im; i++)
+        for(int j = 0; j < jm; j++)
+            for(int k = 0; k < km; k++){
+                if(!wet(i, j, k)) continue;
+                int a = 1, b = 1;                                         // run lengths, counted up to N + 1
+                for(int q = 1; a <= N && wet(i, j, k+q); q++) a++;
+                for(int q = 1; a <= N && wet(i, j, k-q); q++) a++;
+                for(int q = 1; b <= N && wet(i, j+q, k); q++) b++;
+                for(int q = 1; b <= N && wet(i, j-q, k); q++) b++;
+                unsigned char x = 0;
+                if(a <= N){ x |= 1; ++nw; }
+                if(b <= N){ x |= 2; ++nv; }
+                f[(static_cast<std::size_t>(i) * jm + j) * km + k] = x;
+            }
+    pocket.swap(f);
+    std::cout << "      OGCM: HYD_BT_SPLIT_POCKET " << N << ": the barotropic split leaves out " << nw << " cells for w (closed E-W), "
+              << nv << " for v (closed N-S)" << std::endl;
+}
+inline bool closedW(int i, int j, int k, int jm, int km){ return pocket[(static_cast<std::size_t>(i) * jm + j) * km + k] & 1; }
+inline bool closedV(int i, int j, int k, int jm, int km){ return pocket[(static_cast<std::size_t>(i) * jm + j) * km + k] & 2; }
+// column means of v and w over the open levels only; false for a component without an open level
+template<class M> inline void openMeans(const M& m, bool weighted, int j, int k, double& mv, double& mw, bool& hasv, bool& hasw){
+    double sv = 0.0, sw = 0.0, zv = 0.0, zw = 0.0;
+    for(int i = 0; i < m.im; i++){
+        if(!AtomUtils::is_water(m.h, i, j, k)) continue;
+        const double dz = weighted ? 0.5 * (m.rad.z[std::min(m.im-1, i+1)] - m.rad.z[std::max(0, i-1)]) : 1.0;
+        if(!closedV(i, j, k, m.jm, m.km)){ sv += dz * m.v.x[i][j][k]; zv += dz; }
+        if(!closedW(i, j, k, m.jm, m.km)){ sw += dz * m.w.x[i][j][k]; zw += dz; }
+    }
+    hasv = zv > 0.0; hasw = zw > 0.0;
+    mv = hasv ? sv / zv : 0.0; mw = hasw ? sw / zw : 0.0;
+}
 
 }  // namespace HydBclMean

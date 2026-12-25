@@ -1016,6 +1016,26 @@ public:
         if (split_s != 1.0) ramp *= split_s;
         if (ramp <= 0.0) return;
         const int km = m.km, isurf = m.im - 2;
+        if (HydBclMean::pocketN() > 0) {               // HYD_BT_SPLIT_POCKET: the same split on the open levels only
+            HydBclMean::buildPocket(m.h, m.im, m.jm, km);
+            #pragma omp parallel for collapse(2) schedule(static)
+            for (int j = 1; j < m.jm-1; j++)
+                for (int k = 0; k < km; k++) {
+                    double mv, mw; bool hv, hw;
+                    HydBclMean::openMeans(m, split_wt, j, k, mv, mw, hv, hw);
+                    if (!hv && !hw) continue;
+                    const double cw = HydBclMean::coastWeight(m.h, isurf, j, k, m.jm, km);
+                    if (cw <= 0.0) continue;
+                    const double dv = hv ? ramp * cw * (m.v_bt.y[j][k] - mv) : 0.0;
+                    const double dw = hw ? ramp * cw * (m.w_bt.y[j][k] - mw) : 0.0;
+                    for (int i = 0; i < m.im; i++)
+                        if (is_water(m.h, i, j, k)) {
+                            if (!HydBclMean::closedV(i, j, k, m.jm, km)) m.v.x[i][j][k] += dv;
+                            if (!HydBclMean::closedW(i, j, k, m.jm, km)) m.w.x[i][j][k] += dw;
+                        }
+                }
+            return;
+        }
         #pragma omp parallel for collapse(2) schedule(static)
         for (int j = 1; j < m.jm-1; j++) {
             for (int k = 0; k < km; k++) {
