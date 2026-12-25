@@ -4635,7 +4635,7 @@ public:
 * 
 */
     void IC_DeepWater (Array &h, Array &u, Array &v, Array &w, Array &c) {
-    // HYD_THC_IC_DEEP_SHAPE=1 (2026-12-25, user: "the shape that peaks 450 m above the floor"; default 0 = as written, and only together
+    // HYD_THC_IC_DEEP_SHAPE=1 (2026-12-25, user: "the shape that peaks 450 m above the floor"; DEFAULT, 0 = as written; only together
     // with HYD_THC_IC_DEEP_BOTTOM, which makes i_bottom the seafloor): the ramp (i - i_bottom)/(i_deep - i_bottom) is 0 at the floor and
     // largest 1500 m above it, so the bottom water is slowest where it should flow. The shape is 0.4 at the floor, 1 at 0.3 of the layer
     // (450 m), 0 at its top, scaled so the sum over the layer, i.e. each column's transport, is that of the ramp. Used by the

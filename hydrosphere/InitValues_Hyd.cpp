@@ -1902,7 +1902,7 @@ void cHydrosphereModel::applyThermohalineIC(int mode){
         thc.eq_own_depths = knob::on(knob::HYD_THC_IC_EQ_DEPTHS);
         thc.euc_speed = knob::real(knob::HYD_THC_IC_EUC_SPEED);
         thc.deep_floor_peak = deep_bottom && knob::on(knob::HYD_THC_IC_DEEP_SHAPE);
-        if(knob::on(knob::HYD_THC_IC_DEEP_SHAPE) && !deep_bottom)
+        if(knob::is_set(knob::HYD_THC_IC_DEEP_SHAPE) && knob::on(knob::HYD_THC_IC_DEEP_SHAPE) && !deep_bottom)
             cout << "      OGCM: WARNING HYD_THC_IC_DEEP_SHAPE=1 has no effect without HYD_THC_IC_DEEP_BOTTOM=1" << endl;
         thc.run(hD, uD, vD, wD, cD);
         if(deep_bottom){
