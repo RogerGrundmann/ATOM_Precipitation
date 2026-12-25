@@ -81,6 +81,11 @@ public:
     // run them on a scratch UNIFORM design grid (the 150 m-per-level 6000 m column these indices were
     // written for, "i=1 compares to a depth of 150 m") and map v/w onto the stretched model grid by
     // depth. u and c written here are discarded by the caller.
+    //
+    // THREADS (2026-12-25, THC-THREADS): every parallel loop that READS neighbouring cells of the field it writes (the j/k
+    // ramps) is split over i ONLY, never collapse(3). Several ramps rewrite their own end row j_end, which the rows
+    // before it still have to read; with collapse(3) another thread could write that row first, so the start field
+    // depended on the thread count (1 against 12 threads: up to 10 cm/s). No ramp crosses i: this is the serial result.
     void run(Array &h, Array &u, Array &v, Array &w, Array &c) {
         using namespace std;
 
@@ -599,7 +604,7 @@ public:
         k_beg = 264;
         k_end = 284;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -626,7 +631,7 @@ public:
         k_beg = 264;
         k_end = 284;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -711,7 +716,7 @@ public:
         k_beg = 280;
         k_end = 309;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -785,7 +790,7 @@ public:
         k_beg = 295;
         k_end = 341;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -840,7 +845,7 @@ public:
         k_beg = 350;
         k_end = m.km;
 
-            #pragma omp parallel for collapse(3) private(j_z, j_n)
+            #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -867,7 +872,7 @@ public:
         k_beg = 304;
         k_end = m.km;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1034,7 +1039,7 @@ public:
         k_beg = 300;
         k_end = 316;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1142,7 +1147,7 @@ public:
         k_beg = 326;
         k_end = 348;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1169,7 +1174,7 @@ public:
         k_beg = 326;
         k_end = 348;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1196,7 +1201,7 @@ public:
         k_beg = 326;
         k_end = 348;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1218,7 +1223,7 @@ public:
     // Preparation for the outflow of the Gulf Stream south of Iceland
     // Gulf Stream on the Atlantic toward the south (from j=32 until j=40 compares to 58°N until 50°N,
     //                                                                     from k=317 until k=327 compares to 43°W until 33°W)
-        #pragma omp parallel for collapse(3)
+        #pragma omp parallel for
         for (int i = i_bottom; i < m.im-1; i++) {
             for (int j = 32; j < 41; j++) {
                 for (int k = 317; k < 328; k++) {
@@ -1360,7 +1365,7 @@ public:
         k_beg = 300;
         k_end = 326;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1506,7 +1511,7 @@ public:
         k_beg = 340;
         k_end = 353;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1532,7 +1537,7 @@ public:
         k_beg = 340;
         k_end = 353;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1558,7 +1563,7 @@ public:
         k_beg = 340;
         k_end = 353;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1819,7 +1824,7 @@ public:
         k_beg = 18;
         k_end = 28;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1843,7 +1848,7 @@ public:
         k_beg = 18;
         k_end = 28;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1867,7 +1872,7 @@ public:
         k_beg = 18;
         k_end = 28;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -1951,7 +1956,7 @@ public:
         k_beg = 38;
         k_end = 59;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2185,7 +2190,7 @@ public:
         k_beg = 160;
         k_end = 221;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 5; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2211,7 +2216,7 @@ public:
         k_beg = 160;
         k_end = 221;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 5; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2237,7 +2242,7 @@ public:
         k_beg = 160;
         k_end = 221;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2262,7 +2267,7 @@ public:
         k_beg = 160;
         k_end = 221;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2323,7 +2328,7 @@ public:
         k_beg = 194;
         k_end = 199;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 5; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2350,7 +2355,7 @@ public:
         k_beg = 198;
         k_end = 205;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 5; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2377,7 +2382,7 @@ public:
         k_beg = 183;
         k_end = 193;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 5; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2580,7 +2585,7 @@ public:
         k_beg = 215;
         k_end = 241;
 
-            #pragma omp parallel for collapse(3) private(j_z, j_n)
+            #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2782,7 +2787,7 @@ public:
         k_beg = 120;
         k_end = 161;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2808,7 +2813,7 @@ public:
         k_beg = 120;
         k_end = 161;
 
-       #pragma omp parallel for collapse(3) private(j_z, j_n)
+       #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2834,7 +2839,7 @@ public:
         k_beg = 120;
         k_end = 161;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 5; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2859,7 +2864,7 @@ public:
         k_beg = 120;
         k_end = 161;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -2992,7 +2997,7 @@ public:
         k_beg = 125;
         k_end = 136;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 5; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3018,7 +3023,7 @@ public:
         k_beg = 125;
         k_end = 136;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 5; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3044,7 +3049,7 @@ public:
         k_beg = 120;
         k_end = 136;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3069,7 +3074,7 @@ public:
         k_beg = 125;
         k_end = 136;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3213,7 +3218,7 @@ public:
         k_beg = 142;
         k_end = 159;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3254,7 +3259,7 @@ public:
         k_beg = 116;
         k_end = 149;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3302,7 +3307,7 @@ public:
         k_beg = 180;
         k_end = 195;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3328,7 +3333,7 @@ public:
         k_beg = 180;
         k_end = 195;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3355,7 +3360,7 @@ public:
         k_beg = 180;
         k_end = 195;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = i_beg; i < m.im; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3424,7 +3429,7 @@ public:
         k_beg = 0;
         k_end = m.km;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = 10; i < m.im - 2; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3450,7 +3455,7 @@ public:
         k_beg = 0;
         k_end = m.km;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = 10; i < m.im - 2; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3493,7 +3498,7 @@ public:
         k_beg = 0;
         k_end = m.km;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg+10; i < m.im-2; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3518,7 +3523,7 @@ public:
         k_beg = 0;
         k_end = m.km;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = i_beg+10; i < m.im-2; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3576,7 +3581,7 @@ public:
         k_beg = 299;
         k_end = m.km;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = 10; i < m.im-2; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3638,7 +3643,7 @@ public:
         k_beg = m.km - 43;
         k_end = m.km - 1;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 10; i < m.im-2; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3695,7 +3700,7 @@ public:
         k_beg = 180;
         k_end = 246;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = 10; i < m.im-2; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3757,7 +3762,7 @@ public:
         k_beg = 190;
         k_end = 250;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 10; i < m.im-2; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3778,7 +3783,7 @@ public:
         k_beg = 246;
         k_end = 255;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 10; i < m.im-2; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3835,7 +3840,7 @@ public:
         k_beg = 0;
         k_end = 161;
 
-        #pragma omp parallel for collapse(3) private(j_z, j_n)
+        #pragma omp parallel for private(j_z, j_n)
         for (int i = 10; i < m.im-2; i++) {
             for (int j = j_beg; j < j_end + 1; j++) {
                 for (int k = k_beg; k < k_end; k++) {
@@ -3856,7 +3861,7 @@ public:
         k_beg = 132;
         k_end = 138;
 
-        #pragma omp parallel for collapse(3) private(k_z, k_n)
+        #pragma omp parallel for private(k_z, k_n)
         for (int i = 10; i < m.im-2; i++) {
             for (int j = j_beg; j < j_end; j++) {
                 for (int k = k_beg; k < k_end; k++) {
