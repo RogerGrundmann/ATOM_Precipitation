@@ -1254,9 +1254,12 @@ cout << endl << endl << endl << "      OGCM: run_3D_loop .......................
         // zonal wavelengths in u,v,w with a latitude-dependent pass count, every iteration
         // on the freshly-solved + BC'd field; filtered values flow into un,vn,wn via
         // storeIntermediateData3D below. Same params as the atmosphere (start=30°, gain=3).
-        // HYD_POLAR_FILTER_LAT (2026-12-13, default 30 = shipped): where the filter starts. At 30 deg it applies 1-5
+        // HYD_POLAR_FILTER_LAT (2026-12-13): where the filter starts. Default "mode" (2026-12-26, user): 60 in deep mode, 30 in
+        // shallow mode (unchanged); a number overrides it in both. At 30 deg it applies 1-5
         // zonal 1-2-1 passes per iteration at 40-58N and removed the seafloor-placed THC branch there (THC-DEEP-PLACE).
-        static const double pzf_lat = knob::real(knob::HYD_POLAR_FILTER_LAT);
+        static const double pzf_lat = knob::is_set(knob::HYD_POLAR_FILTER_LAT)
+                                    ? knob::real(knob::HYD_POLAR_FILTER_LAT)
+                                    : (ocean_depth_mode == "deep" ? 60.0 : 30.0);
         AtomUtils::polar_zonal_filter(u, the.z, filt_floor(*this), pzf_lat, 12, 3.0);
         AtomUtils::polar_zonal_filter(v, the.z, filt_floor(*this), pzf_lat, 12, 3.0);
         AtomUtils::polar_zonal_filter(w, the.z, filt_floor(*this), pzf_lat, 12, 3.0);
