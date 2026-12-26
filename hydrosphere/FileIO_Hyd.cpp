@@ -438,7 +438,12 @@ void cHydrosphereModel::init_bathymetry(const string &bathymetry_file){
 
   //  reduction and smoothing of peaks and needles in bathymetry
   //  i=0 is excluded: the bottom row is never a spike and must not be opened
-      #pragma omp parallel for collapse(3)
+  //  PARALLEL OVER i ALONE (2026-12-26, OCN-MASK-RACE; same repair as the atmosphere's init_topography): h is rewritten IN PLACE
+  //  and the tests read h at j-1, j+1, k-1, k+1. Under collapse(3) other threads were rewriting those cells, so the seafloor
+  //  depended on the thread count: with 12 threads 30S 181E 2350 m was water with rock above it, where p_hydro restarts at 0
+  //  (14 instead of 239 bar) and pushes its neighbour. The stencil never crosses i, so a thread that owns a whole level gives
+  //  exactly the serial result. Do not restore the collapse; this runs once.
+      #pragma omp parallel for schedule(static)
       for(int i = 1; i < im; i++){
           for(int j = 1; j < jm-1; j++){
               for(int k = 1; k < km-1; k++){
